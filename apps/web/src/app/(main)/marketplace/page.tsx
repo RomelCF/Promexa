@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import RelationshipActions from '@/components/profile/RelationshipActions';
+import ProductMetrics from '@/components/marketplace/ProductMetrics';
 import ImagePicker from '@/components/profile/ImagePicker';
 import { uploadImage } from '@/lib/upload-image';
 import { useAuth } from '@/lib/auth-context';
@@ -51,6 +51,8 @@ const DISTRICTS = [
 function MarketplaceContent() {
   const { user, token } = useAuth();
   const searchParams = useSearchParams();
+  const canSell = user?.profileType === 'business';
+  const canBuy = user?.profileType === 'personal';
   const favoritesKey = `promexa_marketplace_favorites_v2:${user?.id || ""}`;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -68,6 +70,13 @@ function MarketplaceContent() {
   const [onlyMyProducts, setOnlyMyProducts] = useState(false);
   const [sortBy, setSortBy] = useState<string>('recent');
   const [favoriteIds, setFavoriteIds] = useState<{ [id: string]: boolean }>({});
+  const [favoritesLoading, setFavoritesLoading] = useState(true);
+  const [favoritesError, setFavoritesError] = useState('');
+  const [favoritesRevision, setFavoritesRevision] = useState(0);
+  const [favoritePending, setFavoritePending] = useState<Record<string, boolean>>({});
+  const favoriteRequests = useRef(new Set<string>());
+  const favoritesIdentity = useRef('');
+  favoritesIdentity.current = `${user?.id || ''}:${token || ''}`;
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
 
   // Cantidad de productos del usuario autenticado
@@ -78,13 +87,15 @@ function MarketplaceContent() {
 
   // Sincronizar filtros desde la URL (ej: /marketplace?mine=true o /marketplace?favorites=true)
   useEffect(() => {
-    if (searchParams?.get('mine') === 'true' || searchParams?.get('filter') === 'mis-productos') {
+    if (canSell && (searchParams?.get('mine') === 'true' || searchParams?.get('filter') === 'mis-productos')) {
       setOnlyMyProducts(true);
     }
-    if (searchParams?.get('favorites') === 'true' || searchParams?.get('filter') === 'favoritos') {
+    if (canBuy && (searchParams?.get('favorites') === 'true' || searchParams?.get('filter') === 'favoritos')) {
       setOnlyFavorites(true);
     }
-  }, [searchParams]);
+    if (!canSell) setOnlyMyProducts(false);
+    if (!canBuy) setOnlyFavorites(false);
+  }, [searchParams, canSell, canBuy]);
 
   // Modales
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
@@ -113,6 +124,24 @@ function MarketplaceContent() {
     return data;
   };
 
+  // Loading cards and searching never records views: only an opened detail does.
+  useEffect(() => {
+    const productId = selectedProduct?.id;
+    if (!canBuy || !token || !productId) return;
+    requestProducts(`/${encodeURIComponent(productId)}/view`, { method: 'POST' })
+      .catch(() => { console.warn('No se pudo registrar la vista del producto'); });
+  }, [selectedProduct?.id, canBuy, token]);
+
+  useEffect(() => {
+    const productId = searchParams?.get('productId');
+    if (!productId || !token) return;
+    let active = true;
+    requestProducts(`/${encodeURIComponent(productId)}`)
+      .then(product => { if (active) setSelectedProduct(product); })
+      .catch(() => { if (active) { setSelectedProduct(null); setLoadError('El producto del enlace no esta disponible.'); } });
+    return () => { active = false; };
+  }, [searchParams, token]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
@@ -129,30 +158,54 @@ function MarketplaceContent() {
     return () => { active = false; };
   }, [token]);
   useEffect(() => {
-    try { setFavoriteIds(JSON.parse(localStorage.getItem(favoritesKey) || '{}')); }
-    catch { setFavoriteIds({}); }
-  }, [favoritesKey]);
+    let active = true;
+    setFavoriteIds({}); setFavoritesError(''); setFavoritesLoading(true);
+    setFavoritePending({}); favoriteRequests.current.clear();
+    if (!canBuy || !token) { setFavoritesLoading(false); return; }
+    const load = async () => {
+      // Import this account's old browser favorites once, without losing them if the server fails.
+      let legacy: string[] = [];
+      try {
+        const stored = JSON.parse(localStorage.getItem(favoritesKey) || '{}');
+        if (stored && typeof stored === 'object' && !Array.isArray(stored)) legacy = Object.keys(stored).filter(id => id.length > 0 && id.length <= 100 && stored[id] === true);
+      } catch { /* Invalid legacy data does not block the server-backed collection. */ }
+      for (let offset = 0; offset < legacy.length; offset += 200) {
+        if (!active) return;
+        await requestProducts('/favorites/import', { method: 'POST', body: JSON.stringify({ productIds: legacy.slice(offset, offset + 200) }) });
+      }
+      const data = await requestProducts('/favorites');
+      if (!active) return;
+      setFavoriteIds(Object.fromEntries(data.productIds.map((id: string) => [id, true])));
+      try { localStorage.removeItem(favoritesKey); } catch { /* Re-import is idempotent. */ }
+    };
+    load().catch(() => { if (active) setFavoritesError('No se pudieron sincronizar tus favoritos.'); })
+      .finally(() => { if (active) setFavoritesLoading(false); });
+    return () => { active = false; };
+  }, [favoritesKey, canBuy, token, favoritesRevision]);
 
-  const persistFavorites = (updatedFavs: { [id: string]: boolean }) => {
-    setFavoriteIds(updatedFavs);
-    try {
-      localStorage.setItem(favoritesKey, JSON.stringify(updatedFavs));
-    } catch (e) {
-      console.error('Error saving marketplace favorites:', e);
-    }
-  };
-
-  // Toggle Favorito
-  const toggleFavorite = (e: React.MouseEvent, id: string) => {
+  const toggleFavorite = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    const updated = { ...favoriteIds, [id]: !favoriteIds[id] };
-    persistFavorites(updated);
-    showToast(updated[id] ? 'Producto guardado en tus favoritos ❤️' : 'Producto removido de favoritos');
+    if (!canBuy || favoritesLoading || favoritesError || favoriteRequests.current.has(id)) return;
+    const identity = favoritesIdentity.current;
+    const saved = !favoriteIds[id];
+    favoriteRequests.current.add(id); setFavoritePending(previous => ({ ...previous, [id]: true }));
+    try {
+      await requestProducts(`/${encodeURIComponent(id)}/favorite`, { method: saved ? 'PUT' : 'DELETE' });
+      if (favoritesIdentity.current !== identity) return;
+      setFavoriteIds(previous => { const next = { ...previous }; if (saved) next[id] = true; else delete next[id]; return next; });
+      showToast(saved ? 'Producto guardado en tus favoritos' : 'Producto removido de favoritos');
+    } catch (error) {
+      if (favoritesIdentity.current === identity) showToast(error instanceof Error ? error.message : 'No se pudo guardar el favorito');
+    } finally {
+      if (favoritesIdentity.current === identity) {
+        favoriteRequests.current.delete(id); setFavoritePending(previous => ({ ...previous, [id]: false }));
+      }
+    }
   };
 
   const handleToggleProductStatus = async (productId: string) => {
     const product = products.find(item => item.id === productId);
-    if (!product || product.sellerId !== user?.id) return;
+    if (!canSell || !product || product.sellerId !== user?.id) return;
     try {
       const updated = await requestProducts(`/${productId}/status`, {
         method: 'PATCH', body: JSON.stringify({ status: product.status === 'Disponible' ? 'Reservado' : 'Disponible' }),
@@ -162,6 +215,7 @@ function MarketplaceContent() {
     } catch (error) { showToast(error instanceof Error ? error.message : 'No se pudo actualizar'); }
   };
   const handleDeleteProduct = async (productId: string) => {
+    if (!canSell) return;
     if (!confirm('Eliminar este producto del marketplace?')) return;
     try {
       await requestProducts(`/${productId}`, { method: 'DELETE' });
@@ -170,7 +224,7 @@ function MarketplaceContent() {
     } catch (error) { showToast(error instanceof Error ? error.message : 'No se pudo eliminar'); }
   };
   const handleCreateProduct = async (e: React.FormEvent) => {
-    e.preventDefault(); if (isPublishing) return;
+    e.preventDefault(); if (!canSell || isPublishing) return;
     const price = Number(newProductPrice);
     if (!newProductName.trim() || !Number.isFinite(price) || price <= 0) {
       setPublishError('Escribe un nombre y un precio valido mayor a cero'); return;
@@ -346,7 +400,7 @@ function MarketplaceContent() {
         {/* Controles de la derecha: Ordenar y Botón Publicar Producto */}
         <div className="flex items-center gap-3 shrink-0 flex-wrap sm:flex-nowrap">
           {/* Toggle Mis Productos */}
-          <button
+          {canSell && (<button
             type="button"
             className={`h-11 px-3.5 rounded-lg border font-body-md-medium text-body-md-medium flex items-center gap-2 transition-colors cursor-pointer ${onlyMyProducts
                 ? 'bg-primary/10 border-primary text-primary font-semibold'
@@ -378,10 +432,10 @@ function MarketplaceContent() {
                 {myProductsCount}
               </span>
             )}
-          </button>
+          </button>)}
 
           {/* Toggle Mis Favoritos */}
-          <button
+          {canBuy && (<button
             type="button"
             className={`h-11 px-3.5 rounded-lg border font-body-md-medium text-body-md-medium flex items-center gap-2 transition-colors ${onlyFavorites
                 ? 'bg-red-50 border-red-300 text-red-600 font-semibold'
@@ -402,7 +456,7 @@ function MarketplaceContent() {
                 {Object.values(favoriteIds).filter(Boolean).length}
               </span>
             )}
-          </button>
+          </button>)}
 
           {/* Selector de ordenamiento funcional */}
           <div className="relative inline-block w-full sm:w-auto">
@@ -422,16 +476,24 @@ function MarketplaceContent() {
           </div>
 
           {/* Botón Publicar Producto que abre el modal funcional */}
-          <button
+          {canSell && (<button
             className="w-full sm:w-auto h-11 px-5 rounded-lg bg-[#F28C28] hover:bg-[#e07b1b] text-on-primary font-body-md-medium text-body-md-medium flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 shrink-0 font-semibold cursor-pointer"
             type="button"
             onClick={() => setIsPublishModalOpen(true)}
           >
             <span className="material-symbols-outlined text-[20px] font-bold">add</span>
             <span>Publicar producto</span>
-          </button>
+          </button>)}
         </div>
       </div>
+
+      {canBuy && favoritesLoading && <p role="status" className="text-sm text-outline">Sincronizando favoritos...</p>}
+      {canBuy && favoritesError && <div role="alert" className="flex items-center gap-3 text-sm text-red-600">
+        <span>{favoritesError}</span><button type="button" className="underline" onClick={() => setFavoritesRevision(value => value + 1)}>Reintentar</button>
+      </div>}
+
+      {canSell && token && <ProductMetrics key={user?.id} token={token}
+        refreshKey={products.filter(product => product.sellerId === user?.id).map(product => `${product.id}:${product.status}`).join('|')} />}
 
       {/* Layout Principal: Sidebar de Filtros + Catálogo */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
@@ -614,7 +676,7 @@ function MarketplaceContent() {
           {/* Barra de Estado y Resultados Activos */}
           <div className="flex items-center justify-between px-1 flex-wrap gap-2">
             <div className="flex items-center gap-2 text-body-md font-body-md text-on-surface">
-              <span className="font-bold text-on-surface">{filteredProducts.length}</span>
+              <span className="font-bold text-on-surface">{onlyFavorites && (favoritesLoading || favoritesError) ? '\u2014' : filteredProducts.length}</span>
               <span className="text-on-surface-variant">productos encontrados</span>
               {(selectedCategory !== 'Todas' ||
                 selectedDistrict !== 'Todos los distritos' ||
@@ -679,7 +741,7 @@ function MarketplaceContent() {
           </div>
 
           {/* Grilla Principal de Productos (Responsive) */}
-          {loading || loadError ? null : filteredProducts.length === 0 ? (
+          {loading || loadError || (onlyFavorites && (favoritesLoading || favoritesError)) ? null : filteredProducts.length === 0 ? (
             <div className="bg-surface-container-lowest rounded-xl p-12 text-center border border-dashed border-outline-variant/60 space-y-4">
               <div className="w-16 h-16 mx-auto rounded-full bg-surface-container flex items-center justify-center text-outline">
                 <span className="material-symbols-outlined text-[32px]">inventory_2</span>
@@ -697,7 +759,7 @@ function MarketplaceContent() {
                 </p>
               </div>
               <div className="flex items-center justify-center gap-3">
-                {onlyMyProducts && myProductsCount === 0 ? (
+                {canSell && onlyMyProducts && myProductsCount === 0 ? (
                   <button
                     type="button"
                     onClick={() => setIsPublishModalOpen(true)}
@@ -747,7 +809,7 @@ function MarketplaceContent() {
                       </span>
                     </div>
 
-                    {user?.id && product.sellerId === user.id && (
+                    {canSell && user?.id && product.sellerId === user.id && (
                       <div className="absolute top-10 left-3 flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-white text-[11px] font-semibold shadow-sm">
                         <span className="material-symbols-outlined text-[12px]">person</span>
                         <span>Tu producto</span>
@@ -755,8 +817,9 @@ function MarketplaceContent() {
                     )}
 
                     {/* Botón de Favorito */}
-                    <button
+                    {canBuy && (<button
                       aria-label="Guardar producto"
+                      disabled={favoritesLoading || Boolean(favoritesError) || favoritePending[product.id]}
                       className={`absolute top-3 right-3 w-8 h-8 rounded-full bg-surface-container-lowest/95 backdrop-blur-sm flex items-center justify-center shadow-sm transition-colors cursor-pointer ${favoriteIds[product.id] ? 'text-[#DC2626]' : 'text-outline hover:text-[#DC2626]'
                         }`}
                       type="button"
@@ -770,7 +833,7 @@ function MarketplaceContent() {
                       >
                         favorite
                       </span>
-                    </button>
+                    </button>)}
 
                     {/* Badge de Categoría */}
                     <span className="absolute bottom-2 left-2 bg-on-surface/75 text-surface px-2 py-0.5 rounded text-caption font-caption backdrop-blur-xs">
@@ -808,7 +871,7 @@ function MarketplaceContent() {
                       </div>
 
                       {/* Botón de Contacto Rápido */}
-                      {user?.profileType === 'business' ? (<RelationshipActions userId={product.sellerId || ""} />) : (<Link
+                      {canBuy && (<Link
                         href={`/mensajes?userId=${encodeURIComponent(product.sellerId || "")}&productId=${encodeURIComponent(product.id)}`}
                         onClick={(e) => e.stopPropagation()}
                         className="text-primary hover:text-on-primary-fixed-variant p-1.5 rounded-lg hover:bg-surface-container transition-colors"
@@ -830,7 +893,7 @@ function MarketplaceContent() {
       {/* ========================================================================= */}
       {/* MODAL 1: PUBLICAR NUEVO PRODUCTO */}
       {/* ========================================================================= */}
-      {isPublishModalOpen && (
+      {canSell && isPublishModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
           <div
             className="bg-surface-container-lowest rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl border border-surface-container p-6 space-y-5 animate-scaleUp"
@@ -1057,6 +1120,14 @@ function MarketplaceContent() {
                   </div>
                 </div>
 
+                <button type="button" className="text-sm font-semibold text-primary hover:underline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(`${window.location.origin}/marketplace?productId=${encodeURIComponent(selectedProduct.id)}`);
+                      showToast('Enlace del producto copiado');
+                    } catch { showToast('No se pudo copiar el enlace'); }
+                  }}>Compartir producto</button>
+
                 {/* Info Vendedor */}
                 <div className="p-3.5 rounded-xl border border-surface-container flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -1088,7 +1159,7 @@ function MarketplaceContent() {
 
                 {/* Botones de acción y coordinación */}
                 <div className="pt-3 space-y-2.5">
-                  {user?.profileType === 'business' ? (<RelationshipActions userId={selectedProduct.sellerId || ""} />) : (<Link
+                  {canBuy && (<Link
                     href={`/mensajes?userId=${encodeURIComponent(selectedProduct.sellerId || "")}&productId=${encodeURIComponent(selectedProduct.id)}`}
                     className="w-full h-12 rounded-xl bg-[#F28C28] hover:bg-[#e07b1b] text-on-primary font-body-md-medium text-body-md-medium font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
                   >
@@ -1098,7 +1169,7 @@ function MarketplaceContent() {
 
                   {/* Acciones de gestión para el vendedor */}
                   <div className="flex items-center gap-2">
-                    {selectedProduct.sellerId === user?.id && (<button
+                    {canSell && selectedProduct.sellerId === user?.id && (<button
                       type="button"
                       onClick={() => handleToggleProductStatus(selectedProduct.id)}
                       className="flex-1 h-10 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md font-medium transition-colors flex items-center justify-center gap-1.5 border border-surface-container cursor-pointer"
@@ -1111,7 +1182,7 @@ function MarketplaceContent() {
                       </span>
                     </button>)}
 
-                    <button
+                    {canBuy && (<button
                       type="button"
                       onClick={(e) => toggleFavorite(e, selectedProduct.id)}
                       className={`h-10 px-3.5 rounded-lg border transition-colors flex items-center justify-center cursor-pointer ${favoriteIds[selectedProduct.id]
@@ -1119,6 +1190,7 @@ function MarketplaceContent() {
                           : 'bg-surface-container-low border-surface-container text-outline hover:text-red-600'
                         }`}
                       title="Guardar en favoritos"
+                      disabled={favoritesLoading || Boolean(favoritesError) || favoritePending[selectedProduct.id]}
                     >
                       <span
                         className="material-symbols-outlined text-[20px]"
@@ -1128,9 +1200,9 @@ function MarketplaceContent() {
                       >
                         favorite
                       </span>
-                    </button>
+                    </button>)}
 
-                    {selectedProduct.sellerId === user?.id && (<button
+                    {canSell && selectedProduct.sellerId === user?.id && (<button
                       type="button"
                       onClick={() => handleDeleteProduct(selectedProduct.id)}
                       className="h-10 px-3 rounded-lg border border-surface-container text-outline hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center cursor-pointer"

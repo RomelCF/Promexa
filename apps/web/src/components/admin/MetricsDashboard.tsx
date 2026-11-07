@@ -1,4 +1,5 @@
 'use client';
+import BrandLogo from '@/components/brand/BrandLogo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -82,7 +83,7 @@ export default function MetricsDashboard() {
   const rows = metrics?.businesses.filter(business => business.name.toLocaleLowerCase('es').includes(search.toLocaleLowerCase('es'))) || [];
   return <div className="min-h-screen bg-[#f6f7f9] text-slate-900">
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-slate-200 bg-white lg:flex">
-      <Link href="/admin" className="flex h-24 items-center gap-3 px-7"><span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-500 text-xl font-bold text-white">P</span><div><strong className="text-lg tracking-tight">PROMEXA</strong><span className="block text-[10px] font-semibold uppercase tracking-[.22em] text-slate-400">Intranet</span></div></Link>
+      <Link href="/admin" className="flex h-24 items-center gap-3 px-7"><BrandLogo priority /><div><strong className="text-lg tracking-tight">PROMEXA</strong><span className="block text-[10px] font-semibold uppercase tracking-[.22em] text-slate-400">Intranet</span></div></Link>
       <div className="px-7 pb-3 pt-6 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Administración</div>
       <nav className="space-y-2 px-4 text-sm"><Link aria-current="page" href="/admin" className="flex items-center gap-3 rounded-xl bg-orange-50 px-4 py-3 font-semibold text-orange-700"><LayoutDashboard size={18} />Resumen y métricas</Link><Link href="/admin/usuarios" className="flex items-center gap-3 rounded-xl px-4 py-3 text-slate-500 hover:bg-slate-50"><Users size={18} />Gestión de usuarios</Link><Link href="/admin/moderacion" className="flex items-center gap-3 rounded-xl px-4 py-3 text-slate-500 hover:bg-slate-50"><ShieldCheck size={18} />Moderación</Link></nav>
       <div className="mt-auto space-y-3 border-t border-slate-100 p-6"><Link href="/" className="flex items-center justify-between text-sm text-slate-500">Ir a Promexa<ArrowUpRight size={16} /></Link><button onClick={() => { logout(); router.replace('/login'); }} className="flex items-center gap-2 text-sm text-slate-500"><LogOut size={16} />Cerrar sesión</button></div>

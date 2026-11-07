@@ -38,6 +38,7 @@ export class PostsController {
       content: string;
       mediaUrl?: string;
       hasProduct?: boolean;
+      productId?: string;
       tags?: string[];
     }
   ) {

@@ -911,7 +911,7 @@ export class UsersService implements OnModuleInit {
         profileType: data.profileType === 'business' ? 'business' : 'personal',
         isVerified: data.profileType === 'business' ? false : true,
         avatar: null,
-        role: data.profileType === 'business' ? 'BUSINESS' : 'USER',
+        role: 'USER',
       },
     });
 

@@ -1,4 +1,4 @@
-﻿import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+﻿import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
 
 export interface Comment {
@@ -177,6 +177,7 @@ export class PostsService {
     content: string;
     mediaUrl?: string;
     hasProduct?: boolean;
+    productId?: string;
     tags?: string[];
   }): Promise<Post> {
     const author = await this.prisma.user.findUnique({
@@ -184,6 +185,15 @@ export class PostsService {
     });
 
     if (!author) throw new NotFoundException('Author not found');
+    if ((data.hasProduct || data.productId) && author.profileType !== 'business') {
+      throw new ForbiddenException('Solo las cuentas de negocio pueden publicar ofertas');
+    }
+
+    if (data.hasProduct && !data.productId) throw new BadRequestException('Selecciona un producto de tu catalogo');
+    const product = data.productId ? await this.prisma.product.findFirst({
+      where: { id: data.productId, sellerId: data.authorId },
+    }) : null;
+    if (data.productId && !product) throw new ForbiddenException('Solo puedes promocionar productos de tu negocio');
 
     const cleanTags = (data.tags || []).filter((t) => t !== '__edited__');
 
@@ -198,14 +208,12 @@ export class PostsService {
         category: 'following',
         tags: cleanTags,
         mediaUrl: data.mediaUrl,
-        productName: data.hasProduct ? 'Producto Destacado Promexa' : null,
-        productPrice: data.hasProduct ? 45.0 : null,
-        productBadge: data.hasProduct ? 'Disponible' : null,
-        productStock: data.hasProduct ? 'Stock: Disponible' : null,
-        productDetails: data.hasProduct ? 'Coordinacion directa por chat' : null,
-        productImage: data.hasProduct
-          ? 'https://lh3.googleusercontent.com/aida-public/AB6AXuBg21NIl8VdFPryF6IWY-blXSc13SLNb4Sl7Q9l8EWc2PLSRgFGRh0sujb6aUCKCUYPDPiOiITsYoFh-jk5Kn13VWgSeKG-xa-eUIQ_KOQZoBC4B7-zyLcvi6Jcv1PM5I-q2XaynJA_RoFH4LNb9KCKa6L4xSiHeqtQjEh4MM_aAXm1I2VFbn6GKlfDYzJOQjAwai280GrID5emqvvty-Skt8vBumoZrOc2D6TQrlo'
-          : null,
+        productName: product?.name || null,
+        productPrice: product?.price ?? null,
+        productBadge: product?.status || null,
+        productStock: product ? 'Consultar disponibilidad' : null,
+        productDetails: product?.description || null,
+        productImage: product?.image || null,
       },
       include: { author: true, comments: true },
     });

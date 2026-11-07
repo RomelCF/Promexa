@@ -1,5 +1,6 @@
 "use client";
 
+import BrandLogo from '@/components/brand/BrandLogo';
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -117,11 +118,7 @@ export default function ModeracionReportesPage() {
       <aside className="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="h-16 px-space-lg flex items-center justify-between bg-surface-container-lowest">
           <div className="flex items-center gap-space-sm">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-              <span className="material-symbols-outlined text-on-primary text-[20px]">
-                verified
-              </span>
-            </div>
+            <BrandLogo priority />
             <div className="flex flex-col">
               <span className="font-headline-sm text-headline-sm text-primary tracking-tight">
                 PROMEXA

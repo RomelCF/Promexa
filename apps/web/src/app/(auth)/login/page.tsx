@@ -1,5 +1,6 @@
 'use client';
 
+import BrandLogo from '@/components/brand/BrandLogo';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -73,16 +74,7 @@ export default function LoginPage() {
         {/* Top Header / Brand Mark */}
         <div className="relative z-10 flex items-center justify-between">
           <Link href="/" className="flex items-center space-x-3.5">
-            <div className="w-12 h-12 rounded-xl bg-on-primary/10 backdrop-blur-md flex items-center justify-center p-2 shadow-sm border border-white/10">
-              <svg className="w-full h-full" fill="none" viewBox="0 0 48 48">
-                <rect fill="#FFFFFF" fillOpacity="0.15" height="48" rx="12" width="48" />
-                <path
-                  d="M14 36V14H24.5C28.6421 14 32 17.3579 32 21.5C32 25.6421 28.6421 29 24.5 29H20V36H14ZM20 23.5H24.5C25.6046 23.5 26.5 22.6046 26.5 21.5C26.5 20.3954 25.6046 19.5 24.5 19.5H20V23.5Z"
-                  fill="#FFFFFF"
-                />
-                <circle cx="34" cy="34" fill="#F28C28" r="5" />
-              </svg>
-            </div>
+            <BrandLogo size="lg" priority />
             <div className="flex flex-col">
               <span className="font-headline-lg text-headline-lg tracking-tight font-bold text-on-primary">
                 Promexa

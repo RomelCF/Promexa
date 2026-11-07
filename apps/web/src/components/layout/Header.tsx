@@ -1,5 +1,6 @@
 'use client';
 
+import BrandLogo from '@/components/brand/BrandLogo';
 import RelationshipActions from '@/components/profile/RelationshipActions';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
@@ -311,9 +312,7 @@ export default function Header() {
       <div className="h-16 max-w-7xl mx-auto px-4 flex items-center justify-between gap-space-md">
         {/* Brand */}
         <Link href="/" className="flex items-center gap-space-md shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-primary-container text-white flex items-center justify-center font-bold text-lg shadow-sm">
-            P
-          </div>
+          <BrandLogo priority />
           <span className="font-headline-sm text-headline-sm text-primary tracking-tight">
             Promexa
           </span>

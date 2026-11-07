@@ -104,6 +104,20 @@ export default function HomePage() {
   const [uploadError, setUploadError] = useState('');
   const uploadedPhoto = React.useRef<{ file: File; url: string } | null>(null);
   const [hasAttachedProduct, setHasAttachedProduct] = useState(false);
+  const [attachedProductId, setAttachedProductId] = useState('');
+  const [ownProducts, setOwnProducts] = useState<{ id: string; name: string }[]>([]);
+  React.useEffect(() => {
+    let active = true;
+    setOwnProducts([]); setHasAttachedProduct(false); setAttachedProductId('');
+    if (user?.profileType === 'business' && token) {
+      const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
+      fetch(`${base}/marketplace/products`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+        .then(async response => { if (!response.ok) throw new Error(); return response.json(); })
+        .then(products => { if (active) setOwnProducts(products.filter((p: { sellerId: string }) => p.sellerId === user.id)); })
+        .catch(() => { if (active) setUploadError('No se pudo cargar tu catalogo. Recarga para vincular un producto.'); });
+    }
+    return () => { active = false; };
+  }, [user?.id, user?.profileType, token]);
   const [postVisibility, setPostVisibility] = useState('Público');
   const [showVisibilityMenu, setShowVisibilityMenu] = useState(false);
 
@@ -361,7 +375,8 @@ export default function HomePage() {
         isVerified: user?.isVerified ?? true,
         content: postContent.trim(),
         mediaUrl,
-        hasProduct: hasAttachedProduct,
+        hasProduct: user?.profileType === 'business' && hasAttachedProduct,
+        productId: user?.profileType === 'business' && hasAttachedProduct ? attachedProductId : undefined,
         tags: userTags,
       };
 
@@ -389,7 +404,7 @@ export default function HomePage() {
           }
           setPostContent('');
           setPhoto(null); uploadedPhoto.current = null;
-          setHasAttachedProduct(false);
+          setHasAttachedProduct(false); setAttachedProductId('');
           showToast('¡Tu publicación ha sido compartida exitosamente!');
           return;
         }
@@ -872,7 +887,7 @@ export default function HomePage() {
               <span className="font-caption text-caption text-outline">{posts.filter((post) => post.authorId === user?.id).length}</span>
             </Link>
 
-            <Link
+            {user?.profileType === 'business' && (<Link
               className="flex items-center justify-between px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors font-body-md text-body-md"
               href="/marketplace?mine=true"
             >
@@ -880,7 +895,7 @@ export default function HomePage() {
                 <span className="material-symbols-outlined text-outline text-[20px]">storefront</span>
                 <span>Mis Productos</span>
               </div>
-            </Link>
+            </Link>)}
 
             <Link
               className="flex items-center justify-between px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors font-body-md text-body-md"
@@ -969,7 +984,7 @@ export default function HomePage() {
                       className="text-outline hover:text-red-600 transition-colors"
                       onClick={() => {
                         setPhoto(null); uploadedPhoto.current = null;
-                        setHasAttachedProduct(false);
+                        setHasAttachedProduct(false); setAttachedProductId('');
                       }}
                     >
                       <span className="material-symbols-outlined text-[16px]">close</span>
@@ -985,19 +1000,16 @@ export default function HomePage() {
                   onChange={setPhoto} onRemove={() => { setPhoto(null); uploadedPhoto.current = null; }} />
 
 
-                <button
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg transition-colors font-label-sm text-label-sm ${hasAttachedProduct
-                      ? 'bg-amber-100 text-amber-800 font-semibold'
-                      : 'text-on-surface-variant hover:bg-surface-container-high'
-                    }`}
-                  type="button"
-                  onClick={() => setHasAttachedProduct(!hasAttachedProduct)}
+                {user?.profileType === 'business' && <select
+                  aria-label="Vincular un producto de mi catalogo"
+                  value={attachedProductId}
+                  disabled={publishing}
+                  onChange={e => { setAttachedProductId(e.target.value); setHasAttachedProduct(Boolean(e.target.value)); }}
+                  className="max-w-52 rounded-lg bg-surface-container-low px-2 py-1.5 text-sm"
                 >
-                  <span className="material-symbols-outlined text-tertiary-container text-[18px]">
-                    sell
-                  </span>
-                  <span>Vincular producto</span>
-                </button>
+                  <option value="">Sin producto vinculado</option>
+                  {ownProducts.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
+                </select>}
 
                 {/* Selector de Visibilidad */}
                 <div className="relative inline-block">
@@ -1300,13 +1312,13 @@ export default function HomePage() {
                           </span>
                           <span className="font-caption text-caption text-outline">/ unidad</span>
                         </div>
-                        <Link
+                        {user?.profileType === 'personal' && (<Link
                           href={`/mensajes?userId=${encodeURIComponent(post.authorId)}`}
                           className="h-9 px-4 rounded-lg bg-[#F28C28] hover:bg-tertiary-container text-on-primary font-body-md-medium text-body-md-medium shadow-sm transition-colors flex items-center gap-1.5 font-semibold"
                         >
                           <span className="material-symbols-outlined text-[18px]">chat</span>
                           <span>Coordinar pedido</span>
-                        </Link>
+                        </Link>)}
                       </div>
                     </div>
                   </div>

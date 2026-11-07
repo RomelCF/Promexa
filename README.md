@@ -138,3 +138,15 @@ Subida de JPG, PNG y WebP con validación y procesamiento en el backend. Almacen
 ## Trabajo en equipo y transferencia de datos
 
 Ver [guía para otro desarrollador](docs/team-setup.md): configuración local, Prisma, respaldo/restauración de PostgreSQL, imágenes y commit/push.
+
+## Permisos de cuentas
+
+Ver la [matriz de permisos personales y comerciales](docs/permissions.md).
+
+## Vistas de productos
+
+El marketplace incluye [estadisticas privadas de interes para negocios](docs/product-views.md), con visitas unicas, consultas, tasa de consulta, guardados sincronizados y tiempo de primera respuesta. Incluye periodos de 7 y 30 dias y comparacion anterior.
+
+## Identidad visual
+
+El logo original se conserva en `assets/brand/promexa-logo-1.png`. La web lo sirve desde `apps/web/public/brand/promexa-logo-1.png` mediante el componente compartido `BrandLogo`, utilizado en acceso, registro, navegacion, pie de pagina e intranet. El mismo arte identifica el icono de la aplicacion.

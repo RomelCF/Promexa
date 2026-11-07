@@ -1,0 +1,61 @@
+require('dotenv/config');
+require('ts-node/register/transpile-only');
+require('reflect-metadata');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { PrismaClient } = require('@prisma/client');
+const { MarketplaceService } = require('../../src/modules/marketplace/marketplace.service');
+const { ChatService } = require('../../src/modules/chat/chat.service');
+
+test('real messages, daily views and private favorites produce accurate period metrics', async () => {
+  const prisma = new PrismaClient();
+  const rollback = new Error('rollback fixtures');
+  const now = new Date('2026-11-07T18:00:00Z');
+  try {
+    await assert.rejects(prisma.$transaction(async tx => {
+      const user = profileType => tx.user.create({ data: { name: 'Interest test', email: `${randomUUID()}@example.invalid`, passwordHash: 'test-only', profileType } });
+      const store = await user('business'), other = await user('business'), alice = await user('personal'), bob = await user('personal');
+      const product = name => tx.product.create({ data: { name, sellerId: store.id, store: 'Test', description: '', price: 10, category: 'Test', district: 'Lima' } });
+      const a = await product('A'), b = await product('B');
+      const service = new MarketplaceService(tx), chat = new ChatService(tx);
+      const viewAt = new Date('2026-11-07T16:00:00Z');
+      await service.recordView(alice.id, a.id, new Date('2026-10-30T16:00:00Z'));
+      await service.recordView(alice.id, a.id, new Date('2026-11-06T16:00:00Z'));
+      await service.recordView(alice.id, a.id, viewAt);
+      await service.recordView(bob.id, a.id, viewAt); await service.recordView(alice.id, b.id, viewAt);
+      assert.equal(await tx.productView.count({ where: { productId: a.id, viewerId: alice.id } }), 3);
+      await service.setFavorite(alice.id, a.id, true); await service.setFavorite(alice.id, a.id, true);
+      await service.importFavorites(bob.id, [a.id, b.id, b.id, 'missing']);
+      await service.setFavorite(bob.id, a.id, false);
+      assert.deepEqual(await service.favorites(alice.id), { productIds: [a.id] });
+      assert.deepEqual(await service.favorites(bob.id), { productIds: [b.id] });
+      await assert.rejects(service.favorites(store.id), error => error.status === 403);
+      const prior = await chat.save(alice.id, store.id, 'Previous period inquiry', b.id);
+      await tx.message.update({ where: { id: prior.id }, data: { createdAt: new Date('2026-10-30T17:00:00Z') } });
+      const m1 = await chat.save(alice.id, store.id, 'Available?', a.id, randomUUID());
+      const m2 = await chat.save(bob.id, store.id, 'Delivery?', a.id, randomUUID());
+      await tx.message.updateMany({ where: { id: { in: [m1.id, m2.id] } }, data: { createdAt: new Date('2026-11-07T17:00:00Z') } });
+      const reply = await chat.save(store.id, alice.id, 'Available');
+      await tx.message.update({ where: { id: reply.id }, data: { createdAt: new Date('2026-11-07T17:30:00Z') } });
+      const repeat = await chat.save(alice.id, store.id, 'Thanks', a.id);
+      await tx.message.update({ where: { id: repeat.id }, data: { createdAt: new Date('2026-11-07T17:20:00Z') } });
+      const metrics = await service.metrics(store.id, '7', now);
+      assert.equal(metrics.uniquePeople, 2); assert.equal(metrics.productViews, 3);
+      assert.equal(metrics.uniqueConsultants, 2); assert.equal(metrics.productInquiries, 2);
+      assert.equal(metrics.consultationRate, 66.7); assert.equal(metrics.favorites, 2);
+      assert.equal(metrics.averageResponseMinutes, 30); assert.equal(metrics.answeredInquiries, 1);
+      assert.equal(metrics.products.find(row => row.id === a.id).uniqueConsultants, 2);
+      assert.equal(metrics.previous.productInquiries, 1); assert.equal(metrics.previous.productViews, 1);
+      assert.equal((await service.metrics(store.id, 'all', now)).productViews, 3);
+      const isolated = await service.metrics(other.id, '7', now);
+      assert.equal(isolated.favorites, 0); assert.equal(isolated.productInquiries, 0);
+      await assert.rejects(chat.save(alice.id, store.id, 'Wrong product', 'missing'));
+      assert.equal((await service.metrics(store.id, '7', now)).productInquiries, 2);
+      await tx.product.delete({ where: { id: a.id } });
+      const remaining = await service.metrics(store.id, '7', now);
+      assert.equal(remaining.favorites, 1); assert.equal(remaining.productInquiries, 0);
+      throw rollback;
+    }, { timeout: 25000 }), error => error === rollback);
+  } finally { await prisma.$disconnect(); }
+});

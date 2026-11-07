@@ -132,3 +132,25 @@ test('old reversed business relations are not counted as follows and can be repl
   assert.equal(f.relations[0].requesterId, 'alice');
   assert.equal((await f.users.getRelationshipStatus('alice', 'store')).status, 'FOLLOWING');
 });
+
+
+test('personal history and legacy products never bypass friendship; businesses cannot message each other', async () => {
+  const f = fixture();
+  f.messages.push({ senderId: 'alice', recipientId: 'bob' });
+  assert.equal(await f.chat.canContact('alice', 'bob'), false);
+  assert.equal(await f.chat.canContact('alice', 'bob', 'p'), false);
+  f.messages.push({ senderId: 'shop', recipientId: 'store' });
+  assert.equal(await f.chat.canContact('store', 'shop'), false);
+});
+
+
+test('product inquiries require a personal buyer and a business seller even with friendship or prior messages', async () => {
+  const f = fixture();
+  f.relations.push({ id: 'friends', requesterId: 'alice', addresseeId: 'bob', status: 'ACCEPTED' });
+  assert.equal(await f.chat.canContact('alice', 'bob'), true);
+  assert.equal(await f.chat.canContact('alice', 'bob', 'legacy-product'), false);
+  assert.equal(await f.chat.canContact('alice', 'store', 'p'), true);
+  f.messages.push({ senderId: 'alice', recipientId: 'store' });
+  assert.equal(await f.chat.canContact('store', 'alice'), true);
+  assert.equal(await f.chat.canContact('store', 'alice', 'p'), false);
+});

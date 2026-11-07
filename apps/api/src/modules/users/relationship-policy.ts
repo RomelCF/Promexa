@@ -8,7 +8,9 @@ export async function canMessage(prisma: PrismaService, senderId: string, recipi
     prisma.user.findUnique({ where: { id: recipientId }, select: { profileType: true } }),
   ]);
   if (!sender || !recipient) return false;
+  if (productId && (sender.profileType !== 'personal' || recipient.profileType !== 'business')) return false;
   if (sender.profileType === 'business') {
+    if (recipient.profileType !== 'personal') return false;
     return Boolean(await prisma.message.findFirst({ where: { senderId: recipientId, recipientId: senderId } }));
   }
   if (recipient.profileType === 'business') return true;
@@ -16,8 +18,5 @@ export async function canMessage(prisma: PrismaService, senderId: string, recipi
     { requesterId: senderId, addresseeId: recipientId },
     { requesterId: recipientId, addresseeId: senderId },
   ] } })) return true;
-  if (productId && await prisma.product.findFirst({ where: { id: productId, sellerId: recipientId } })) return true;
-  return Boolean(await prisma.message.findFirst({ where: { OR: [
-    { senderId, recipientId }, { senderId: recipientId, recipientId: senderId },
-  ] } }));
+  return false;
 }
