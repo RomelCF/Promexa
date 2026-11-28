@@ -102,6 +102,7 @@ Promexa/
 │   └── team-setup.md                 # Guía de configuración para nuevos desarrolladores
 │
 ├── CONSTRUCCION_SOFTWARE.md          # Documento técnico del curso (7 semanas + evidencia)
+├── CONSTRUCCION_SOFTWARE_SEMANAS_12_13.md # Refactorización y verificación (semanas 12-13)
 ├── docker-compose.yml                # Orquestación de servicios para desarrollo local
 ├── .env.example                      # Plantilla de variables de entorno
 └── .gitignore                        # Reglas de exclusión para Git
