@@ -22,7 +22,7 @@ graph TD
 
     subgraph "Data & Persistence Layer"
         PG[("PostgreSQL\n(Transaccional: Usuarios, Posts, Chat, Marketplace)")]
-        NEO[("Neo4j Graph DB\n(Grafo Relacional & Recomendaciones)")]
+        NEO[("Neo4j Graph DB\n(trabajo futuro, no implementado)")]
         REDIS[("Redis Cache & Broker\n(Sesiones WS, Colas, Caché)")]
         S3[("Amazon S3\n(Media: Imágenes, Videos, Docs)")]
     end
@@ -30,11 +30,11 @@ graph TD
     Client -->|REST API / HTTPS| API
     Client -->|WebSockets / WSS| API
     API -->|Consultas Transaccionales| PG
-    API -->|Consultas de Grafo / Afinidad| NEO
+    API -.->|Futuro: grafo social| NEO
     API -->|Broker WS & Caché| REDIS
     API -->|Subida / Firma Presigned URLs| S3
     API -->|HTTP Interno / Recomendaciones| ML
-    ML -.->|Extracción de Grafo| NEO
+    ML -.->|Futuro| NEO
     ML -.->|Extracción de Métricas| PG
 ```
 
@@ -59,7 +59,7 @@ Promexa/
 │   │   ├── src/
 │   │   │   ├── common/               # Guards, decoradores, filtros, interceptores
 │   │   │   ├── config/               # Manejo de variables de entorno y validación
-│   │   │   ├── database/             # Conectores PostgreSQL y Neo4j
+│   │   │   ├── database/             # Conector PostgreSQL (Prisma)
 │   │   │   ├── cache/                # Integración Redis
 │   │   │   ├── websockets/           # Gateways y socket adapters en tiempo real
 │   │   │   └── modules/
@@ -121,11 +121,11 @@ cp .env.example .env
 ### 2. Levantar bases de datos y servicios con Docker
 
 ```bash
-docker-compose up -d postgres neo4j redis
+docker-compose up -d postgres redis
 ```
 
 - **PostgreSQL**: `localhost:5432`
-- **Neo4j Browser UI**: `http://localhost:7474` (Bolt: `localhost:7687`)
+- **Neo4j** (opcional, aún no lo usa ningún servicio): `docker-compose up -d neo4j` → `http://localhost:7474`
 - **Redis**: `localhost:6379`
 
 ---

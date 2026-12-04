@@ -6,7 +6,7 @@ Servicio principal desacoplado construido con NestJS en TypeScript, organizado p
 - **API REST**: Controladores para autenticación, usuarios, publicaciones, marketplace y notificaciones.
 - **Gateways WebSocket**: Manejo de eventos en tiempo real para chat y notificaciones usando Redis como adapter.
 - **Persistencia Transaccional (PostgreSQL)**: Repositorios y entidades con TypeORM o Prisma.
-- **Persistencia de Relaciones (Neo4j)**: Conexión mediante Cypher queries y driver oficial para modelar el grafo social (amistades, seguidores, interacciones, vistas).
+- **Grafo social**: las amistades viven en PostgreSQL (`friendships`). Las recomendaciones buscan amigos de amigos con Prisma (`UsersService.getRecommendedFriends`). Neo4j queda como trabajo futuro.
 - **Caché y Mensajería (Redis)**: Caché de consultas frecuentes, almacenamiento de sesiones y socket adapter.
 - **Almacenamiento de Objetos (S3)**: Servicio para carga, firma de URLs y gestión de multimedia.
 - **Integración con ML Service**: Cliente interno HTTP / gRPC para solicitar recomendaciones calculadas por el servicio en Python.
@@ -18,7 +18,6 @@ src/
 ├── config/             # Configuración de variables de entorno y validación Joi/class-validator
 ├── database/
 │   ├── postgres/       # Conexión, migraciones y configuración TypeORM/Prisma
-│   └── neo4j/          # Driver de Neo4j, módulo y servicios Cypher
 ├── cache/              # Servicio y configuración de Redis (ioredis / cache-manager)
 ├── websockets/         # Gateway base y Redis IoAdapter para clustering
 └── modules/

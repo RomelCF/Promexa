@@ -295,51 +295,57 @@ export class UsersService implements OnModuleInit {
       },
     });
 
-    // 3. Buscar candidatos potenciales (excluyendo a uno mismo y amigos actuales)
-    const excludeIds = [currentUserId, ...Array.from(myFriendIds)];
-    const candidates = await this.prisma.user.findMany({
-      where: {
-        id: { notIn: excludeIds },
-        profileType: 'personal',
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        avatar: true,
-        profileType: true,
-        isVerified: true,
-        role: true,
-        posts: {
-          select: { tags: true },
-          take: 3,
-        },
-      },
-      take: 30,
-    });
-
-    if (candidates.length === 0) return [];
-
-    // 4. Calcular amigos en común para cada candidato
-    const candidateIds = candidates.map((c) => c.id);
-    const candidateFriendships = await this.prisma.friendship.findMany({
+    // 3. Amigos de amigos (2º grado): las amistades de mis amigos dan candidatos y conteo mutuo en una consulta.
+    const friendIds = Array.from(myFriendIds);
+    const friendsOfFriends = friendIds.length ? await this.prisma.friendship.findMany({
       where: {
         status: 'ACCEPTED',
         requester: { profileType: 'personal' },
         addressee: { profileType: 'personal' },
-        OR: [{ requesterId: { in: candidateIds } }, { addresseeId: { in: candidateIds } }],
+        OR: [{ requesterId: { in: friendIds } }, { addresseeId: { in: friendIds } }],
       },
-    });
-
-    const friendsByUser = friendshipIndex(candidateFriendships, candidateIds);
-    const candidateFeatures = candidates.map((cand) => {
-      // Amigos del candidato
-      const candFriendIds = friendsByUser.get(cand.id) || new Set<string>();
-      // Conteo mutuo
-      let mutualCount = 0;
-      for (const id of candFriendIds) {
-        if (myFriendIds.has(id)) mutualCount++;
+    }) : [];
+    const mutualCounts = new Map<string, number>();
+    for (const neighbours of friendshipIndex(friendsOfFriends, friendIds).values()) {
+      for (const id of neighbours) {
+        if (id !== currentUserId && !myFriendIds.has(id)) mutualCounts.set(id, (mutualCounts.get(id) || 0) + 1);
       }
+    }
+
+    // 4. Candidatos: primero 2º grado por amigos en común; si faltan, se completa con usuarios recientes.
+    const LIMIT = 30;
+    const secondDegreeIds = [...mutualCounts.keys()]
+      .sort((a, b) => mutualCounts.get(b)! - mutualCounts.get(a)!)
+      .slice(0, LIMIT);
+    const candidateSelect = {
+      id: true, name: true, email: true, avatar: true, profileType: true, isVerified: true, role: true,
+      posts: { select: { tags: true, location: true }, orderBy: { createdAt: 'desc' as const }, take: 3 },
+    };
+    const secondDegree = secondDegreeIds.length ? await this.prisma.user.findMany({
+      where: { id: { in: secondDegreeIds }, profileType: 'personal' },
+      select: candidateSelect,
+    }) : [];
+    const others = secondDegree.length < LIMIT ? await this.prisma.user.findMany({
+      where: { id: { notIn: [currentUserId, ...friendIds, ...secondDegreeIds] }, profileType: 'personal' },
+      select: candidateSelect,
+      orderBy: { createdAt: 'desc' },
+      take: LIMIT - secondDegree.length,
+    }) : [];
+    const candidates = [...secondDegree, ...others];
+    if (candidates.length === 0) return [];
+
+    // Perfil del usuario a partir de sus propias publicaciones (ya no valores fijos).
+    const viewerPosts = await this.prisma.post.findMany({
+      where: { authorId: currentUserId },
+      select: { tags: true, location: true },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+    });
+    const viewerTags = Array.from(new Set(viewerPosts.flatMap((p) => p.tags || [])));
+    const viewerLocation = viewerPosts.find((p) => p.location)?.location || undefined;
+
+    const candidateFeatures = candidates.map((cand) => {
+      const mutualCount = mutualCounts.get(cand.id) || 0;
 
       // Tags acumulados
       const tags = Array.from(new Set(cand.posts.flatMap((p) => p.tags || [])));
@@ -362,7 +368,7 @@ export class UsersService implements OnModuleInit {
         avatar: cand.avatar,
         profileType: cand.profileType,
         isVerified: cand.isVerified,
-        location: 'Lima, Perú',
+        location: cand.posts.find((p) => p.location)?.location || undefined,
         mutualCount,
         tags,
         relationshipStatus,
@@ -374,7 +380,7 @@ export class UsersService implements OnModuleInit {
     const mlResults = await this.recommendations.recommend({
       user_id: currentUserId,
       limit: 15,
-      user_features: { id: currentUserId, location: 'Lima, Perú', tags: ['comunidad', 'promexa', 'negocios'] },
+      user_features: { id: currentUserId, location: viewerLocation, tags: viewerTags },
       candidates: candidateFeatures.map(c => ({ id: c.id, name: c.name, avatar: c.avatar,
         profile_type: c.profileType, is_verified: c.isVerified, location: c.location,
         mutual_count: c.mutualCount, tags: c.tags })),

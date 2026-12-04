@@ -25,8 +25,9 @@ El sistema se compone de **tres servicios independientes** y **cuatro capas de p
                              │
           ┌──────────────────┼──────────────────────┐
           │                  │                      │
-    PostgreSQL            Neo4j                   Redis
-   (transaccional)     (grafo social)          (WS broker)
+    PostgreSQL            Neo4j*                  Redis
+   (transaccional      (*futuro, sin uso)      (WS broker)
+    + amistades)
                              │
                       ML Service
                    FastAPI · Python 3.14

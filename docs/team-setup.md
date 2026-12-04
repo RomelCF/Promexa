@@ -23,7 +23,7 @@ Despues de ajustar .env:
 ```powershell
 Copy-Item .env apps/api/.env
 
-docker compose up -d postgres redis neo4j
+docker compose up -d postgres redis
 
 Set-Location apps/api
 npm ci
