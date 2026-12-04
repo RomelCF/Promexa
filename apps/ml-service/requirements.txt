@@ -8,3 +8,5 @@ neo4j>=5.18.0
 psycopg2-binary>=2.9.9
 requests>=2.31.0
 python-dotenv>=1.0.1
+opentelemetry-sdk>=1.39.0,<2.0.0
+opentelemetry-exporter-otlp-proto-http>=1.39.0,<2.0.0

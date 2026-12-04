@@ -485,39 +485,23 @@ if (client.data.presenceRevision !== revision) return { ok: false };
 
 > **En términos sencillos**: Es el equivalente a los airbags, paracaídas y sistemas de frenos de emergencia de un vehículo. Si una parte secundaria de la plataforma llega a fallar (por ejemplo, si el motor de Inteligencia Artificial que recomienda amigos tarda mucho en responder o el servidor de presencia en vivo se desconecta), la plataforma no colapsa ni muestra pantallas de error. En su lugar, activa automáticamente un "plan B": usa cálculos locales de reserva y mantiene el chat, el catálogo y las funciones principales activas y estables para el usuario.
 
-### Timeout como circuit breaker (ML Service)
+### Timeout, circuit breaker y fallback configurables (ML Service)
 
-```typescript
-// apps/api/src/modules/users/users.service.ts
-// ---------------------------------------------------------------------------
-// Semana 7 — Tolerancia a Fallas y Resiliencia
-// • Timeout: AbortSignal.timeout(1500) evita que el ml-service lento bloquee
-//   la respuesta al usuario.
-// • Degradación elegante: si el ml-service no responde, el catch no lanza
-//   excepción — la lista se construye con la heurística local.
-// • Contrapresión implícita: la petición nunca espera más de 1.5 s.
-// ---------------------------------------------------------------------------
-const response = await fetch(`${mlUrl}/recommendations/users`, {
-  // ...
-  signal: AbortSignal.timeout(1500), // Circuit-breaker de emergencia
-});
-```
+El cliente `apps/api/src/modules/recommendations/recommendation.client.ts`
+consume FastAPI con propagacion de trazas OpenTelemetry. `ResilienceService`
+aplica un timeout (1500 ms iniciales) y un circuit breaker con estados CLOSED,
+OPEN y HALF_OPEN. Un timeout por si solo no constituye un circuit breaker ni
+implementa contrapresion.
 
-### Degradación elegante (Graceful Degradation)
+Tras el umbral de fallos, el circuito evita nuevas llamadas durante el periodo
+configurado. Luego permite una sola solicitud de prueba. Si ML no esta disponible,
+la aplicacion utiliza su heuristica local; al desactivar el fallback devuelve 503.
+El timeout limita la llamada ML y su lectura de respuesta, no toda la solicitud
+HTTP ni el tiempo de las consultas a PostgreSQL.
 
-```typescript
-let mlResults: any[] = [];
-try {
-  // Intento con el ml-service...
-} catch {
-  // Fallback automático — Semana 7: el sistema sigue funcionando con heurística local
-}
-
-// Siempre se ejecuta: usa ML o heurística local
-const affinityScore = mlItem
-  ? mlItem.score                                     // score del modelo ML
-  : Math.min(98, 65 + cand.mutualCount * 10 + ...); // heurística en memoria
-```
+Los administradores pueden consultar y cambiar la politica sin reiniciar mediante
+`GET/PATCH /api/v1/admin/resilience/ml`. La configuracion es local a cada proceso.
+La [guia PC3](docs/PC3.md) contiene comandos y evidencia reproducible.
 
 ### Backoff exponencial en reconexión de Redis
 

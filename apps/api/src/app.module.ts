@@ -7,8 +7,10 @@ import { PostsModule } from './modules/posts/posts.module';
 import { MarketplaceModule } from './modules/marketplace/marketplace.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { ChatModule } from './modules/chat/chat.module';
+import { TelemetryShutdown } from './observability/telemetry';
 
 @Module({
+  providers: [TelemetryShutdown],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,

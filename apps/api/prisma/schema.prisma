@@ -141,6 +141,7 @@ model Notification {
   message      String   @db.Text
   read         Boolean  @default(false)
   friendshipId String?
+  outboxEventId String?  @unique
   createdAt    DateTime @default(now())
 
   user         User     @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
@@ -148,6 +149,25 @@ model Notification {
 
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+// Durable intent. No FK to users/friendships: deleting a profile must not
+// silently delete an undelivered event. Delivery failures remain retryable.
+model NotificationOutbox {
+  id           String    @id @default(uuid())
+  type         String    @db.VarChar(100)
+  payload      Json
+  context      Json?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt  DateTime  @default(now()) @db.Timestamptz(3)
+  attempts     Int       @default(0)
+  leaseToken   String?
+  lockedUntil  DateTime? @db.Timestamptz(3)
+  processedAt  DateTime? @db.Timestamptz(3)
+  lastError    String?   @db.VarChar(100)
+
+  @@index([processedAt, availableAt, createdAt])
+  @@map("notification_outbox")
 }
 
 model Product {

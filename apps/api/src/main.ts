@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import { startTelemetry } from './observability/telemetry';
+import { JsonLogger } from './observability/json.logger';
+import { httpObservability } from './observability/http-observability';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -7,7 +10,12 @@ import { AppModule } from './app.module';
 import { GlobalHttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // Load the same environment files as ConfigModule before starting telemetry.
+  const dotenv = await import('dotenv');
+  dotenv.config({ path: '../../.env' });
+  startTelemetry();
+  const app = await NestFactory.create(AppModule, { logger: new JsonLogger() });
+  app.use(httpObservability);
 
   const config = app.get(ConfigService);
   if (config.get('REDIS_WS_ENABLED') === 'true') {
@@ -29,7 +37,8 @@ async function bootstrap() {
     ].filter(Boolean),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Request-Id', 'traceparent', 'tracestate'],
+    exposedHeaders: ['X-Request-Id'],
   });
 
   // Global exception filter — Semana 5: registro estructurado y manejo centralizado de errores
@@ -46,7 +55,7 @@ async function bootstrap() {
 
   const port = process.env.API_PORT || 3001;
   await app.listen(port);
-  console.log(`🚀 Promexa Backend API is running on: http://localhost:${port}/api/v1`);
+  new JsonLogger().log({ event: 'api_started', port });
 }
 
 bootstrap();

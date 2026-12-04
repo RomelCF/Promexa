@@ -1,3 +1,4 @@
+import { JsonLogger } from '../../observability/json.logger';
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
 import { CreateProductDto } from './dto/product.dto';
@@ -52,7 +53,7 @@ export class MarketplaceService {
         skipDuplicates: true,
       });
     } catch (err) {
-      console.error('[MarketplaceService.notifyFollowers] Error:', err);
+      new JsonLogger().error({ event: 'marketplace_notification_failed', error: err instanceof Error ? err.message : String(err) });
     }
   }
 

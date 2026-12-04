@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-11-21T00:05:58.397Z",
+  "environment": {
+    "node": "v24.18.0",
+    "platform": "win32",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12450HX",
+    "logicalCpus": 12
+  },
+  "algorithm": {
+    "dataset": {
+      "candidates": 30,
+      "edges": 30000
+    },
+    "before": {
+      "samples": 100,
+      "p50Ms": 9.589,
+      "p95Ms": 12.807,
+      "maxMs": 43.40050000000008
+    },
+    "after": {
+      "samples": 100,
+      "p50Ms": 3.024,
+      "p95Ms": 4.561,
+      "maxMs": 10.533599999999979
+    },
+    "identicalResults": true
+  },
+  "http": {
+    "samples": 200,
+    "p50Ms": 55.797,
+    "p95Ms": 85.162,
+    "maxMs": 117.61399999999958,
+    "concurrency": 8,
+    "errors": 0,
+    "requestsPerSecond": 135.98,
+    "fixture": "Real NestJS UsersService and FastAPI over loopback HTTP; synthetic repository, no PostgreSQL",
+    "edgeCount": 30000,
+    "queries": 669
+  },
+  "resilience": {
+    "failureMs": 9.254,
+    "shortCircuitMs": 9.008,
+    "fallbackVerified": true
+  },
+  "telemetry": {
+    "verifiedParentChain": [
+      {
+        "service": "promexa-ml",
+        "name": "POST /recommendations/users",
+        "traceId": "b651fbfee4a3629a69f5d276e86e86ca",
+        "spanId": "e0810fab1af352ed",
+        "parentSpanId": "d78344ac36747c13"
+      },
+      {
+        "service": "promexa-api",
+        "name": "POST /recommendations/users",
+        "traceId": "b651fbfee4a3629a69f5d276e86e86ca",
+        "spanId": "d78344ac36747c13",
+        "parentSpanId": "56fad5d41f94b251"
+      },
+      {
+        "service": "promexa-api",
+        "name": "GET /recommendations",
+        "traceId": "b651fbfee4a3629a69f5d276e86e86ca",
+        "spanId": "56fad5d41f94b251",
+        "parentSpanId": ""
+      }
+    ],
+    "metricNames": [
+      "http.server.requests",
+      "http.server.request.duration",
+      "ml.client.requests",
+      "ml.client.duration"
+    ],
+    "metricsByService": {
+      "promexa-ml": [
+        "http.server.requests",
+        "http.server.request.duration"
+      ],
+      "promexa-api": [
+        "ml.client.requests",
+        "ml.client.duration",
+        "http.server.requests",
+        "http.server.request.duration"
+      ]
+    },
+    "services": [
+      "promexa-ml",
+      "promexa-api"
+    ],
+    "mlLog": {
+      "event": "http_request",
+      "method": "POST",
+      "route": "/recommendations/users",
+      "status": 200,
+      "durationMs": 6.265,
+      "timestamp": "2026-11-21T00:05:50.696153+00:00",
+      "level": "info",
+      "service": "promexa-ml",
+      "requestId": "pc3-cross-service",
+      "traceId": "b651fbfee4a3629a69f5d276e86e86ca",
+      "spanId": "e0810fab1af352ed"
+    }
+  }
+}

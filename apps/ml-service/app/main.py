@@ -2,12 +2,31 @@ from fastapi import FastAPI, HTTPException, Header, Depends
 from typing import List, Optional
 from pydantic import BaseModel
 import os
+from contextlib import asynccontextmanager
+from app.observability import ObservabilityMiddleware, configure_logging, start_telemetry
+
+configure_logging()
+
+@asynccontextmanager
+async def lifespan(app):
+    providers = start_telemetry()
+    try:
+        yield
+    finally:
+        if providers:
+            for provider in providers:
+                provider.shutdown()
 
 app = FastAPI(
+    lifespan=lifespan,
+    # The explicit middleware owns HTTP instrumentation, avoiding duplicate spans
+    # in FastAPI versions that also provide native telemetry.
+    telemetry={"tracing": False, "metrics": False},
     title="Promexa ML Recommendation Service",
     description="Servicio interno de Machine Learning para cálculo de recomendaciones y afinidad de usuarios.",
     version="1.0.0"
 )
+app.add_middleware(ObservabilityMiddleware)
 
 class CandidateUser(BaseModel):
     id: str

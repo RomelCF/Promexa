@@ -141,6 +141,12 @@ Ver [guía para otro desarrollador](docs/team-setup.md): configuración local, P
 
 ## Permisos de cuentas
 
+Las notificaciones de amistad usan [Transactional Outbox](docs/architecture/notification-outbox.md). Aplica las migraciones Prisma antes de iniciar la API actualizada.
+
+Para la práctica PC3, ver [microservicios, observabilidad y resiliencia](docs/PC3.md), con pruebas y análisis de rendimiento reproducibles.
+
+La implementación de State y Clean Architecture para solicitudes de amistad se describe en [la guía del módulo](docs/architecture/friend-requests.md).
+
 Ver la [matriz de permisos personales y comerciales](docs/permissions.md).
 
 ## Vistas de productos

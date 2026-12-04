@@ -5,6 +5,10 @@ const assert = require('node:assert/strict');
 const { UsersService } = require('../src/modules/users/users.service');
 const { ChatService } = require('../src/modules/chat/chat.service');
 const { ChatGateway } = require('../src/modules/chat/chat.gateway');
+const { PrismaFriendRequestRepository } = require('../src/modules/friend-requests/infrastructure/prisma-friend-request.repository');
+const { SendFriendRequestUseCase } = require('../src/modules/friend-requests/application/send-friend-request.use-case');
+const { RespondFriendRequestUseCase } = require('../src/modules/friend-requests/application/respond-friend-request.use-case');
+const { FriendRequestsFacade } = require('../src/modules/friend-requests/presentation/friend-requests.facade');
 
 function fixture() {
   const users = {
@@ -14,12 +18,15 @@ function fixture() {
     shop: { id: 'shop', name: 'Shop', profileType: 'business' },
   };
   const relations = [], messages = [], notifications = [];
+  const queued = [];
   const matches = (row, where) => Object.entries(where).every(([key, value]) =>
     key === 'OR' ? value.some(part => matches(row, part))
       : key === 'requester' ? users[row.requesterId].profileType === value.profileType
       : key === 'addressee' ? users[row.addresseeId].profileType === value.profileType
       : row[key] === value);
   const prisma = {
+    $transaction: async operation => operation(prisma),
+    notificationOutbox: { create: async ({ data }) => { queued.push(data); return data; } },
     user: {
       findUnique: async ({ where }) => users[where.id] || null,
       findMany: async ({ where }) => Object.values(users).filter(user => user.id !== where.id.not && where.OR.some(condition => {
@@ -43,7 +50,9 @@ function fixture() {
     product: { findFirst: async () => ({ id: 'p', sellerId: 'bob' }) },
     notification: { create: async ({ data }) => { notifications.push(data); return data; }, updateMany: async () => ({ count: 0 }) },
   };
-  return { users: new UsersService(prisma), chat: new ChatService(prisma), relations, messages, notifications, prisma };
+  const repository = new PrismaFriendRequestRepository(prisma);
+  const requests = new FriendRequestsFacade(new SendFriendRequestUseCase(repository), new RespondFriendRequestUseCase(repository));
+  return { users: new UsersService(prisma, requests), chat: new ChatService(prisma), relations, messages, notifications, queued, prisma };
 }
 
 test('personal accounts use pending requests and mutual acceptance', async () => {
@@ -61,7 +70,8 @@ test('following a business is directed, immediate, idempotent and separate from 
   assert.equal((await f.users.followBusiness('alice', 'store')).status, 'FOLLOWING');
   assert.equal((await f.users.followBusiness('alice', 'store')).status, 'FOLLOWING');
   assert.equal(f.relations.length, 1);
-  assert.equal(f.notifications[0].type, 'NEW_FOLLOWER');
+  assert.equal(f.queued[0].payload.type, 'NEW_FOLLOWER');
+  assert.equal(f.notifications.length, 0);
   assert.deepEqual(await f.users.getFriends('alice'), []);
   assert.deepEqual(await f.users.getFriends('store'), []);
   assert.equal((await f.users.getFollowers('store'))[0].id, 'alice');

@@ -194,9 +194,12 @@ módulo del backend NestJS.
 **Razón**: Python tiene un ecosistema ML mucho mejor (scikit-learn, pandas,
 numpy). La separación permite escalar el servicio ML independientemente.
 
-**Resiliencia**: `AbortSignal.timeout(1500)` en cada llamada. Si el ML service
-no responde en 1.5 s, el API calcula las recomendaciones con una heurística
-local en memoria, sin degradar la experiencia del usuario.
+**Resiliencia**: el cliente de recomendaciones usa timeout y circuit breaker
+CLOSED/OPEN/HALF_OPEN. El timeout inicial es 1500 ms, con fallback a la heuristica
+local. Un administrador puede cambiar timeout, umbral, periodo de recuperacion y
+fallback sin reiniciar mediante `PATCH /api/v1/admin/resilience/ml`.
+La politica es local al proceso; no limita el tiempo de las consultas de base de datos.
+Ver [PC3](../PC3.md).
 
 ### 5.4 Validación en capas (Defense in Depth)
 

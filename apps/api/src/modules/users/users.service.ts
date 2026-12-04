@@ -1,3 +1,6 @@
+import { RecommendationClient } from '../recommendations/recommendation.client';
+import { friendshipIndex } from '../recommendations/friendship-index';
+import { FriendRequestsFacade } from '../friend-requests/presentation/friend-requests.facade';
 import { Injectable, ConflictException, NotFoundException, BadRequestException, UnauthorizedException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -9,6 +12,8 @@ import { canMessage } from './relationship-policy';
 export class UsersService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly friendRequests: FriendRequestsFacade,
+    private readonly recommendations: RecommendationClient,
   ) {}
 
   async onModuleInit() {
@@ -326,13 +331,10 @@ export class UsersService implements OnModuleInit {
       },
     });
 
+    const friendsByUser = friendshipIndex(candidateFriendships, candidateIds);
     const candidateFeatures = candidates.map((cand) => {
       // Amigos del candidato
-      const candFriendIds = new Set(
-        candidateFriendships
-          .filter((f) => f.requesterId === cand.id || f.addresseeId === cand.id)
-          .map((f) => (f.requesterId === cand.id ? f.addresseeId : f.requesterId))
-      );
+      const candFriendIds = friendsByUser.get(cand.id) || new Set<string>();
       // Conteo mutuo
       let mutualCount = 0;
       for (const id of candFriendIds) {
@@ -368,57 +370,15 @@ export class UsersService implements OnModuleInit {
       };
     });
 
-    // 5. Intentar consumir el servicio de recomendación ML
-    let mlResults: any[] = [];
-    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8000';
-    const mlApiKey = process.env.ML_INTERNAL_API_KEY || 'internal_ml_service_token';
-
-    // ---------------------------------------------------------------------------
-    // Semana 7 — Tolerancia a Fallas y Resiliencia
-    // • Timeout como defensa contra latência del ml-service: AbortSignal.timeout(1500)
-    //   evita que una lentitud externa bloquee la respuesta al usuario.
-    // • Degradación elegante (graceful degradation): si el ml-service no responde
-    //   o devuelve error, el código cae al bloque catch sin lanzar excepción.
-    //   La lista final se construye igual usando la heurística local (mutualCount).
-    // • Contrapresión implícita: la petición nunca espera más de 1.5 s.
-    // ---------------------------------------------------------------------------
-    try {
-      const response = await fetch(`${mlUrl}/recommendations/users`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-internal-token': mlApiKey,
-        },
-        body: JSON.stringify({
-          user_id: currentUserId,
-          limit: 15,
-          user_features: {
-            id: currentUserId,
-            location: 'Lima, Perú',
-            tags: ['comunidad', 'promexa', 'negocios'],
-          },
-          candidates: candidateFeatures.map((c) => ({
-            id: c.id,
-            name: c.name,
-            avatar: c.avatar,
-            profile_type: c.profileType,
-            is_verified: c.isVerified,
-            location: c.location,
-            mutual_count: c.mutualCount,
-            tags: c.tags,
-          })),
-        }),
-        signal: AbortSignal.timeout(1500), // Circuit-breaker de emergencia
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        mlResults = data.recommended_users || [];
-      }
-    } catch {
-      // Fallback automático si ml-service no responde (timeout / error de red)
-      // — Semana 7: el sistema sigue funcionando con la heurística local
-    }
+    // Timeout, circuit breaker and fallback are configurable at runtime.
+    const mlResults = await this.recommendations.recommend({
+      user_id: currentUserId,
+      limit: 15,
+      user_features: { id: currentUserId, location: 'Lima, Perú', tags: ['comunidad', 'promexa', 'negocios'] },
+      candidates: candidateFeatures.map(c => ({ id: c.id, name: c.name, avatar: c.avatar,
+        profile_type: c.profileType, is_verified: c.isVerified, location: c.location,
+        mutual_count: c.mutualCount, tags: c.tags })),
+    });
 
     // 6. Ensamblar lista final ponderada con el ML Service o Fallback
     const mlMap = new Map(mlResults.map((item) => [item.id, item]));
@@ -511,151 +471,7 @@ export class UsersService implements OnModuleInit {
   }
 
   async sendFriendRequest(currentUserId: string, targetId: string) {
-    if (currentUserId === targetId) {
-      throw new ConflictException('No puedes enviarte una solicitud a ti mismo');
-    }
-
-    const targetUser = await this.findById(targetId);
-    if (!targetUser) {
-      throw new NotFoundException('Usuario destinatario no encontrado');
-    }
-
-    const currentUser = await this.findById(currentUserId);
-    if (!currentUser || currentUser.profileType === 'business') {
-      throw new BadRequestException('Las cuentas de negocio no pueden agregar amigos ni seguir perfiles');
-    }
-
-    const isBusiness = targetUser.profileType === 'business';
-
-    const existing = await this.prisma.friendship.findFirst({
-      where: {
-        OR: [
-          { requesterId: currentUserId, addresseeId: targetId },
-          { addresseeId: currentUserId, requesterId: targetId },
-        ],
-      },
-    });
-
-    // Si la cuenta objetivo es de tipo empresa/negocio, se sigue automáticamente sin necesidad de confirmación
-    if (isBusiness) {
-      if (existing) {
-        if (existing.status === 'ACCEPTED' && existing.requesterId === currentUserId) {
-          return { message: 'Ya sigues a este negocio', status: 'FOLLOWING', isFollowing: true, isBusiness: true };
-        }
-        const updated = await this.prisma.friendship.update({
-          where: { id: existing.id },
-          data: {
-            requesterId: currentUserId,
-            addresseeId: targetId,
-            status: 'ACCEPTED',
-          },
-        });
-        await this.prisma.notification.create({
-          data: {
-            userId: targetId,
-            actorId: currentUserId,
-            type: 'NEW_FOLLOWER',
-            message: 'ha comenzado a seguir tu empresa',
-            friendshipId: updated.id,
-          },
-        });
-        return {
-          message: 'Ahora sigues a esta empresa',
-          status: 'FOLLOWING',
-          isFollowing: true,
-          isBusiness: true,
-          friendship: updated,
-        };
-      }
-
-      const newFollow = await this.prisma.friendship.create({
-        data: {
-          requesterId: currentUserId,
-          addresseeId: targetId,
-          status: 'ACCEPTED',
-        },
-      });
-
-      await this.prisma.notification.create({
-        data: {
-          userId: targetId,
-          actorId: currentUserId,
-          type: 'NEW_FOLLOWER',
-          message: 'ha comenzado a seguir tu empresa',
-          friendshipId: newFollow.id,
-        },
-      });
-
-      return {
-        message: 'Ahora sigues a esta empresa',
-        status: 'FOLLOWING',
-        isFollowing: true,
-        isBusiness: true,
-        friendship: newFollow,
-      };
-    }
-
-    if (existing) {
-      if (existing.status === 'ACCEPTED') {
-        return { message: 'Ya son amigos', status: 'FRIENDS' };
-      }
-      if (existing.status === 'PENDING') {
-        if (existing.requesterId === currentUserId) {
-          return { message: 'Ya existe una solicitud pendiente enviada', status: 'REQUEST_SENT' };
-        } else {
-          return { message: 'Este usuario ya te envió una solicitud', status: 'REQUEST_RECEIVED', friendshipId: existing.id };
-        }
-      }
-      // If previous status was REJECTED, reset to PENDING
-      const updated = await this.prisma.friendship.update({
-        where: { id: existing.id },
-        data: {
-          requesterId: currentUserId,
-          addresseeId: targetId,
-          status: 'PENDING',
-        },
-      });
-
-      await this.prisma.notification.create({
-        data: {
-          userId: targetId,
-          actorId: currentUserId,
-          type: 'FRIEND_REQUEST',
-          message: 'Te ha enviado una solicitud de amistad',
-          friendshipId: updated.id,
-        },
-      });
-
-      return {
-        message: 'Solicitud de amistad enviada con éxito',
-        friendship: updated,
-        status: 'REQUEST_SENT',
-      };
-    }
-
-    const newFriendship = await this.prisma.friendship.create({
-      data: {
-        requesterId: currentUserId,
-        addresseeId: targetId,
-        status: 'PENDING',
-      },
-    });
-
-    await this.prisma.notification.create({
-      data: {
-        userId: targetId,
-        actorId: currentUserId,
-        type: 'FRIEND_REQUEST',
-        message: 'Te ha enviado una solicitud de amistad',
-        friendshipId: newFriendship.id,
-      },
-    });
-
-    return {
-      message: 'Solicitud de amistad enviada con éxito',
-      friendship: newFriendship,
-      status: 'REQUEST_SENT',
-    };
+    return this.friendRequests.send(currentUserId, targetId);
   }
 
   async followBusiness(currentUserId: string, targetId: string) {
@@ -793,100 +609,11 @@ export class UsersService implements OnModuleInit {
   }
 
   async acceptFriendRequest(requestId: string, currentUserId: string) {
-    const friendship = await this.prisma.friendship.findUnique({
-      where: { id: requestId },
-    });
-
-    if (!friendship) {
-      throw new NotFoundException('Solicitud de amistad no encontrada');
-    }
-
-    if (friendship.addresseeId !== currentUserId) {
-      throw new ConflictException('No tienes permiso para aceptar esta solicitud');
-    }
-
-    const [requester, addressee] = await Promise.all([this.findById(friendship.requesterId), this.findById(currentUserId)]);
-    if (requester?.profileType !== 'personal' || addressee?.profileType !== 'personal') {
-      throw new BadRequestException('Solo las cuentas personales pueden aceptar amistades');
-    }
-
-    if (friendship.status === 'ACCEPTED') {
-      return { message: 'Esta solicitud ya había sido aceptada', friendship };
-    }
-
-    const updated = await this.prisma.friendship.update({
-      where: { id: requestId },
-      data: { status: 'ACCEPTED' },
-    });
-
-    // Mark original notification as read if exists
-    await this.prisma.notification.updateMany({
-      where: {
-        userId: currentUserId,
-        friendshipId: requestId,
-      },
-      data: { read: true },
-    });
-
-    // Notify the requester that their request was accepted!
-    await this.prisma.notification.create({
-      data: {
-        userId: friendship.requesterId,
-        actorId: currentUserId,
-        type: 'FRIEND_ACCEPTED',
-        message: 'Ha aceptado tu solicitud de amistad. ¡Ahora son amigos!',
-        friendshipId: friendship.id,
-      },
-    });
-
-    return {
-      message: '¡Solicitud aceptada con éxito! Ahora son amigos.',
-      friendship: updated,
-    };
+    return this.friendRequests.accept(requestId, currentUserId);
   }
 
   async rejectFriendRequest(requestId: string, currentUserId: string) {
-    const friendship = await this.prisma.friendship.findUnique({
-      where: { id: requestId },
-    });
-
-    if (!friendship) {
-      throw new NotFoundException('Solicitud de amistad no encontrada');
-    }
-
-    if (friendship.addresseeId !== currentUserId) {
-      throw new ConflictException('No tienes permiso para responder a esta solicitud');
-    }
-
-    const updated = await this.prisma.friendship.update({
-      where: { id: requestId },
-      data: { status: 'REJECTED' },
-    });
-
-    // Mark original notification as read if exists
-    await this.prisma.notification.updateMany({
-      where: {
-        userId: currentUserId,
-        friendshipId: requestId,
-      },
-      data: { read: true },
-    });
-
-    // Notify the requester that their request was rejected!
-    await this.prisma.notification.create({
-      data: {
-        userId: friendship.requesterId,
-        actorId: currentUserId,
-        type: 'FRIEND_REJECTED',
-        message: 'Ha rechazado tu solicitud de amistad.',
-        friendshipId: friendship.id,
-      },
-    });
-
-    return {
-      message: 'Solicitud rechazada',
-      friendship: updated,
-    };
+    return this.friendRequests.reject(requestId, currentUserId);
   }
 
   async create(data: {

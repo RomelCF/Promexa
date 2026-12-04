@@ -1,3 +1,4 @@
+import { JsonLogger } from '../../observability/json.logger';
 ﻿import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
 
@@ -114,7 +115,7 @@ export class PostsService {
         skipDuplicates: true,
       });
     } catch (err) {
-      console.error('[notifyFriendsOfActivity] Error:', err);
+      new JsonLogger().error({ event: 'activity_notification_failed', error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -332,7 +333,7 @@ export class PostsService {
     const post = await this.prisma.post.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('Publicacion no encontrada');
 
-    console.log('[MODERACION] Reporte de post ' + postId + ' por usuario ' + userId + '. Motivo: ' + reason + '. Detalles: ' + (details || 'Sin detalles adicionales'));
+    new JsonLogger().log({ event: 'post_reported', postId, userId, reason, details: details || 'Sin detalles adicionales' });
 
     return { success: true, message: 'Denuncia registrada exitosamente para revision' };
   }
@@ -396,7 +397,7 @@ export class PostsService {
           },
         });
       } catch (err) {
-        console.error('[addComment] Error notifying post owner:', err);
+        new JsonLogger().error({ event: 'comment_notification_failed', error: err instanceof Error ? err.message : String(err) });
       }
     }
 
