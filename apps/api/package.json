@@ -13,7 +13,8 @@
     "test": "node --test test/*.test.cjs",
     "test:watch": "node --test --watch test/*.test.cjs",
     "benchmark:pc3": "node scripts/pc3-benchmark.cjs",
-    "test:outbox": "node --test test/integration/outbox.test.cjs"
+    "test:outbox": "node --test test/integration/outbox.test.cjs",
+    "test:neo4j": "node --test test/integration/neo4j.test.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",
@@ -36,6 +37,7 @@
     "bcryptjs": "^2.4.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "neo4j-driver": "^5.28.3",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "redis": "^6.3.0",

@@ -1,5 +1,7 @@
 import { RecommendationClient } from '../recommendations/recommendation.client';
 import { friendshipIndex } from '../recommendations/friendship-index';
+import { SocialGraphService } from '../recommendations/social-graph.service';
+import { JsonLogger } from '../../observability/json.logger';
 import { FriendRequestsFacade } from '../friend-requests/presentation/friend-requests.facade';
 import { Injectable, ConflictException, NotFoundException, BadRequestException, UnauthorizedException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
@@ -14,6 +16,7 @@ export class UsersService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly friendRequests: FriendRequestsFacade,
     private readonly recommendations: RecommendationClient,
+    private readonly graph?: SocialGraphService,
   ) {}
 
   async onModuleInit() {
@@ -295,25 +298,12 @@ export class UsersService implements OnModuleInit {
       },
     });
 
-    // 3. Amigos de amigos (2º grado): las amistades de mis amigos dan candidatos y conteo mutuo en una consulta.
+    // 3. Amigos de amigos (2º grado) con su número de amigos en común.
+    const LIMIT = 30;
     const friendIds = Array.from(myFriendIds);
-    const friendsOfFriends = friendIds.length ? await this.prisma.friendship.findMany({
-      where: {
-        status: 'ACCEPTED',
-        requester: { profileType: 'personal' },
-        addressee: { profileType: 'personal' },
-        OR: [{ requesterId: { in: friendIds } }, { addresseeId: { in: friendIds } }],
-      },
-    }) : [];
-    const mutualCounts = new Map<string, number>();
-    for (const neighbours of friendshipIndex(friendsOfFriends, friendIds).values()) {
-      for (const id of neighbours) {
-        if (id !== currentUserId && !myFriendIds.has(id)) mutualCounts.set(id, (mutualCounts.get(id) || 0) + 1);
-      }
-    }
+    const mutualCounts = await this.secondDegree(currentUserId, myFriendIds, LIMIT);
 
     // 4. Candidatos: primero 2º grado por amigos en común; si faltan, se completa con usuarios recientes.
-    const LIMIT = 30;
     const secondDegreeIds = [...mutualCounts.keys()]
       .sort((a, b) => mutualCounts.get(b)! - mutualCounts.get(a)!)
       .slice(0, LIMIT);
@@ -409,6 +399,37 @@ export class UsersService implements OnModuleInit {
     });
 
     return scoredList.sort((a, b) => b.affinityScore - a.affinityScore);
+  }
+
+  /** Amigos de amigos → nº de amigos en común. Usa Neo4j si está activo; ante cualquier fallo, PostgreSQL. */
+  private async secondDegree(userId: string, myFriendIds: Set<string>, limit: number): Promise<Map<string, number>> {
+    if (this.graph?.enabled) {
+      try {
+        const fromGraph = await this.graph.friendsOfFriends(userId, limit);
+        // El grafo puede ir unos segundos atrasado: PostgreSQL decide quién ya es amigo.
+        for (const id of myFriendIds) fromGraph.delete(id);
+        new JsonLogger().log({ event: 'recommendation_source', source: 'neo4j', candidates: fromGraph.size });
+        return fromGraph;
+      } catch (error) {
+        new JsonLogger().warn({ event: 'neo4j_fallback', message: error?.message });
+      }
+    }
+    const friendIds = Array.from(myFriendIds);
+    const friendsOfFriends = friendIds.length ? await this.prisma.friendship.findMany({
+      where: {
+        status: 'ACCEPTED',
+        requester: { profileType: 'personal' },
+        addressee: { profileType: 'personal' },
+        OR: [{ requesterId: { in: friendIds } }, { addresseeId: { in: friendIds } }],
+      },
+    }) : [];
+    const mutualCounts = new Map<string, number>();
+    for (const neighbours of friendshipIndex(friendsOfFriends, friendIds).values()) {
+      for (const id of neighbours) {
+        if (id !== userId && !myFriendIds.has(id)) mutualCounts.set(id, (mutualCounts.get(id) || 0) + 1);
+      }
+    }
+    return mutualCounts;
   }
 
   async findByEmail(email: string) {

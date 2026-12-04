@@ -5,7 +5,7 @@ Servicio desacoplado en Python encargado del procesamiento de datos y modelos de
 ## Arquitectura del Servicio
 - **FastAPI**: API interna de alto rendimiento consumida de manera privada por el Backend NestJS.
 - **Fuentes de Datos**:
-  - No consulta bases de datos: el backend le envía el usuario y los candidatos (amigos de amigos, tags, ubicación y amigos en común), y el servicio devuelve el score.
+  - No consulta bases de datos: el backend le envía el usuario y los candidatos (amigos de amigos obtenidos de Neo4j o PostgreSQL, tags, ubicación y amigos en común), y el servicio devuelve el score.
 - **Modelos**:
   - Algoritmos de filtrado colaborativo y basado en contenido (Scikit-learn).
   - Pipelines de preprocesamiento y clustering con Pandas.

@@ -3,9 +3,10 @@ require('reflect-metadata');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { UsersService } = require('../src/modules/users/users.service');
+const { SocialGraphService } = require('../src/modules/recommendations/social-graph.service');
 
 // Red: me - ana, me - beto; ana - carla, beto - carla, ana - dani. eva sin conexiones.
-function fixture() {
+function fixture(graph) {
   const users = ['me', 'ana', 'beto', 'carla', 'dani', 'eva'].map(id => ({ id, name: id, profileType: 'personal', isVerified: false, posts: [] }));
   users.find(u => u.id === 'carla').posts = [{ tags: ['cafe'], location: 'Cusco' }];
   const edges = [['me', 'ana'], ['me', 'beto'], ['ana', 'carla'], ['beto', 'carla'], ['ana', 'dani']]
@@ -25,7 +26,7 @@ function fixture() {
   };
   let sent;
   const recommendations = { recommend: async payload => { sent = payload; return []; } };
-  const service = new UsersService(prisma, {}, recommendations);
+  const service = new UsersService(prisma, {}, recommendations, graph);
   service.findById = async id => users.find(u => u.id === id);
   return { service, queries, sent: () => sent };
 }
@@ -38,4 +39,34 @@ test('recomienda amigos de amigos ordenados por amigos en común y completa con 
   assert.deepEqual(f.queries[1].id.notIn.sort(), ['ana', 'beto', 'carla', 'dani', 'me']);
   assert.equal(result[0].location, 'Cusco');
   assert.deepEqual(f.sent().user_features, { id: 'me', location: 'Cusco', tags: ['cafe'] });
+});
+
+test('con Neo4j activo usa el grafo y descarta a quien ya es amigo en PostgreSQL', async () => {
+  const graph = { enabled: true, friendsOfFriends: async () => new Map([['dani', 3], ['ana', 1]]) };
+  const f = fixture(graph);
+  const result = await f.service.getRecommendedFriends('me');
+  assert.deepEqual(result.map(r => [r.id, r.mutualCount]), [['dani', 3], ['carla', 0], ['eva', 0]]);
+});
+
+test('si Neo4j falla, recomienda igual desde PostgreSQL', async () => {
+  const graph = { enabled: true, friendsOfFriends: async () => { throw new Error('ServiceUnavailable'); } };
+  const result = await fixture(graph).service.getRecommendedFriends('me');
+  assert.deepEqual(result.map(r => [r.id, r.mutualCount]), [['carla', 2], ['dani', 1], ['eva', 0]]);
+});
+
+test('SocialGraphService traduce Cypher y sincroniza aristas ordenadas', async () => {
+  const calls = [];
+  const session = {
+    run: async (cypher, params) => { calls.push([cypher, params]);
+      return { records: [{ get: k => (k === 'id' ? 'carla' : { toNumber: () => 2 }) }] }; },
+    executeWrite: async work => work({ run: async (cypher, params) => calls.push([cypher, params]) }),
+    close: async () => {},
+  };
+  const prisma = { friendship: { findMany: async () => [{ requesterId: 'z', addresseeId: 'a' }] } };
+  const graph = new SocialGraphService(prisma, { session: () => session, close: async () => {} });
+  assert.equal(graph.enabled, true);
+  assert.deepEqual([...(await graph.friendsOfFriends('me', 5))], [['carla', 2]]);
+  assert.equal(await graph.sync(), 1);
+  assert.deepEqual(calls.find(([c]) => c.includes('UNWIND'))[1].edges, [['a', 'z']]);
+  assert.equal(new SocialGraphService(prisma).enabled, false);
 });

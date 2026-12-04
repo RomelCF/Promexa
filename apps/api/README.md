@@ -6,7 +6,7 @@ Servicio principal desacoplado construido con NestJS en TypeScript, organizado p
 - **API REST**: Controladores para autenticación, usuarios, publicaciones, marketplace y notificaciones.
 - **Gateways WebSocket**: Manejo de eventos en tiempo real para chat y notificaciones usando Redis como adapter.
 - **Persistencia Transaccional (PostgreSQL)**: Repositorios y entidades con TypeORM o Prisma.
-- **Grafo social**: las amistades viven en PostgreSQL (`friendships`). Las recomendaciones buscan amigos de amigos con Prisma (`UsersService.getRecommendedFriends`). Neo4j queda como trabajo futuro.
+- **Grafo social (Neo4j)**: PostgreSQL es la fuente de verdad de las amistades. `SocialGraphService` (`modules/recommendations/social-graph.service.ts`) copia cada `NEO4J_SYNC_INTERVAL_MS` las amistades aceptadas como aristas `(:User)-[:FRIEND]-(:User)` y resuelve amigos de amigos con Cypher. Si Neo4j está apagado o falla, `UsersService` usa la misma consulta en PostgreSQL.
 - **Caché y Mensajería (Redis)**: Caché de consultas frecuentes, almacenamiento de sesiones y socket adapter.
 - **Almacenamiento de Objetos (S3)**: Servicio para carga, firma de URLs y gestión de multimedia.
 - **Integración con ML Service**: Cliente interno HTTP / gRPC para solicitar recomendaciones calculadas por el servicio en Python.

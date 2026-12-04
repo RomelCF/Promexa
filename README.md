@@ -22,7 +22,7 @@ graph TD
 
     subgraph "Data & Persistence Layer"
         PG[("PostgreSQL\n(Transaccional: Usuarios, Posts, Chat, Marketplace)")]
-        NEO[("Neo4j Graph DB\n(trabajo futuro, no implementado)")]
+        NEO[("Neo4j Graph DB\n(Grafo social: amigos de amigos)")]
         REDIS[("Redis Cache & Broker\n(Sesiones WS, Colas, Caché)")]
         S3[("Amazon S3\n(Media: Imágenes, Videos, Docs)")]
     end
@@ -30,11 +30,10 @@ graph TD
     Client -->|REST API / HTTPS| API
     Client -->|WebSockets / WSS| API
     API -->|Consultas Transaccionales| PG
-    API -.->|Futuro: grafo social| NEO
+    API -->|Cypher: amigos de amigos + sync| NEO
     API -->|Broker WS & Caché| REDIS
     API -->|Subida / Firma Presigned URLs| S3
     API -->|HTTP Interno / Recomendaciones| ML
-    ML -.->|Futuro| NEO
     ML -.->|Extracción de Métricas| PG
 ```
 
@@ -121,11 +120,11 @@ cp .env.example .env
 ### 2. Levantar bases de datos y servicios con Docker
 
 ```bash
-docker-compose up -d postgres redis
+docker-compose up -d postgres redis neo4j
 ```
 
 - **PostgreSQL**: `localhost:5432`
-- **Neo4j** (opcional, aún no lo usa ningún servicio): `docker-compose up -d neo4j` → `http://localhost:7474`
+- **Neo4j Browser UI**: `http://localhost:7474` (Bolt: `localhost:7687`). Se activa con `NEO4J_ENABLED=true`; si está apagado o falla, las recomendaciones se calculan en PostgreSQL.
 - **Redis**: `localhost:6379`
 
 ---
