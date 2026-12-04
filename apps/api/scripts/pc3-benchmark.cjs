@@ -94,8 +94,16 @@ async function main() {
   const candidates = Array.from({ length: 30 }, (_, i) => ({ id: `candidate-${i}`, name: `Candidate ${i}`, profileType: 'personal', posts: [{ tags: ['comunidad'] }] }));
   const edges = Array.from({ length: 30000 }, (_, i) => ({ requesterId: candidates[i % 30].id, addresseeId: `neighbor-${i % 10000}` }));
   let queries = 0;
-  const prisma = { user: { findUnique: async () => ({ id: 'viewer', profileType: 'personal' }), findMany: async () => candidates },
-    friendship: { findMany: async ({ where }) => { queries++; return where.OR[0].requesterId?.in ? edges : []; } } };
+  // The viewer is friends with every neighbor, so the friends-of-friends query loads all 30000 edges
+  // and the 30 candidates come out as second-degree contacts with mutual-friend counts.
+  const viewerEdges = Array.from({ length: 10000 }, (_, i) => ({ requesterId: 'viewer', addresseeId: `neighbor-${i}`, status: 'ACCEPTED' }));
+  const prisma = { user: { findUnique: async () => ({ id: 'viewer', profileType: 'personal' }),
+      findMany: async ({ where }) => (where.id.in ? candidates.filter(c => where.id.in.includes(c.id)) : []) },
+    post: { findMany: async () => [] },
+    friendship: { findMany: async ({ where }) => {
+      if (where.OR[0].requesterId === 'viewer') return viewerEdges;
+      queries++; return where.OR[0].requesterId?.in ? edges : [];
+    } } };
   const resilience = new ResilienceService();
   const client = new RecommendationClient(resilience);
   const users = new UsersService(prisma, undefined, client);
