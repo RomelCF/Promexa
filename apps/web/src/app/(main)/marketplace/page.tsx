@@ -7,6 +7,7 @@ import ProductMetrics from '@/components/marketplace/ProductMetrics';
 import ImagePicker from '@/components/profile/ImagePicker';
 import { uploadImage } from '@/lib/upload-image';
 import { useAuth } from '@/lib/auth-context';
+import { ordersRequest, purchasesLabel } from '@/lib/orders';
 
 export interface Product {
   id: string;
@@ -22,6 +23,7 @@ export interface Product {
   image: string;
   createdAt: number;
   contactPhone?: string;
+  purchases?: number;
 }
 
 
@@ -114,6 +116,9 @@ function MarketplaceContent() {
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [orderQuantity, setOrderQuantity] = useState(1);
+  const [orderNote, setOrderNote] = useState('');
+  const [ordering, setOrdering] = useState(false);
   const requestProducts = async (path = '', options: RequestInit = {}) => {
     const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
     const res = await fetch(`${base}/marketplace/products${path}`, {
@@ -214,6 +219,21 @@ function MarketplaceContent() {
       setSelectedProduct(updated); showToast('Estado actualizado');
     } catch (error) { showToast(error instanceof Error ? error.message : 'No se pudo actualizar'); }
   };
+  useEffect(() => { setOrderQuantity(1); setOrderNote(''); }, [selectedProduct?.id]);
+
+  const handleRequestPurchase = async () => {
+    if (!selectedProduct || ordering) return;
+    setOrdering(true);
+    try {
+      await ordersRequest('', token, { method: 'POST', body: JSON.stringify({
+        productId: selectedProduct.id, quantity: orderQuantity, note: orderNote.trim() || undefined }) });
+      setOrderQuantity(1); setOrderNote('');
+      showToast('Solicitud enviada al vendedor. Sigue tu compra en Pedidos');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'No se pudo enviar la solicitud');
+    } finally { setOrdering(false); }
+  };
+
   const handleDeleteProduct = async (productId: string) => {
     if (!canSell) return;
     if (!confirm('Eliminar este producto del marketplace?')) return;
@@ -858,6 +878,12 @@ function MarketplaceContent() {
                       <p className="font-caption text-caption text-on-surface-variant line-clamp-2 mt-1">
                         {product.description}
                       </p>
+                      {(product.purchases ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full bg-green-50 text-green-700 text-[11px] font-semibold">
+                          <span className="material-symbols-outlined text-[13px]">shopping_bag</span>
+                          {purchasesLabel(product.purchases)}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between pt-2 border-t border-surface-container">
@@ -1118,6 +1144,12 @@ function MarketplaceContent() {
                     </span>
                     <span className="font-caption text-caption text-outline">PEN / unidad</span>
                   </div>
+                  {(selectedProduct.purchases ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 mt-1 text-green-700 text-sm font-semibold">
+                      <span className="material-symbols-outlined text-[16px]">shopping_bag</span>
+                      {purchasesLabel(selectedProduct.purchases)}
+                    </span>
+                  )}
                 </div>
 
                 <button type="button" className="text-sm font-semibold text-primary hover:underline"
@@ -1159,6 +1191,35 @@ function MarketplaceContent() {
 
                 {/* Botones de acción y coordinación */}
                 <div className="pt-3 space-y-2.5">
+                  {canBuy && selectedProduct.sellerId !== user?.id && (selectedProduct.status === 'Disponible' ? (
+                    <div className="p-3.5 rounded-xl border border-primary/30 bg-primary/5 space-y-2.5">
+                      <div className="flex items-center gap-3">
+                        <label htmlFor="order-quantity" className="text-sm font-semibold text-on-surface">Cantidad</label>
+                        <input id="order-quantity" type="number" min={1} max={99} value={orderQuantity}
+                          onChange={(e) => setOrderQuantity(Math.min(99, Math.max(1, Number(e.target.value) || 1)))}
+                          className="w-20 h-9 px-2 rounded-lg border border-surface-container bg-surface-container-lowest text-on-surface" />
+                        <span className="ml-auto text-sm text-on-surface-variant">
+                          Total: <strong className="text-on-surface">S/ {(selectedProduct.price * orderQuantity).toFixed(2)}</strong>
+                        </span>
+                      </div>
+                      <label htmlFor="order-note" className="sr-only">Mensaje para el vendedor</label>
+                      <input id="order-note" type="text" maxLength={500} value={orderNote} onChange={(e) => setOrderNote(e.target.value)}
+                        placeholder="Mensaje para el vendedor (talla, color, entrega...)"
+                        className="w-full h-9 px-3 rounded-lg border border-surface-container bg-surface-container-lowest text-on-surface text-sm" />
+                      <button type="button" onClick={handleRequestPurchase} disabled={ordering}
+                        className="w-full h-11 rounded-xl bg-primary hover:opacity-90 disabled:opacity-60 text-on-primary font-semibold flex items-center justify-center gap-2 transition-all active:scale-95">
+                        <span className="material-symbols-outlined text-[20px]">shopping_cart_checkout</span>
+                        <span>{ordering ? 'Enviando...' : 'Solicitar compra'}</span>
+                      </button>
+                      <p className="text-xs text-outline">
+                        El vendedor revisa las solicitudes en orden de llegada. Si te acepta, pagas por Yape, Plin o transferencia y subes tu voucher en <Link href="/pedidos" className="text-primary font-semibold hover:underline">Pedidos</Link>.
+                      </p>
+                    </div>
+                  ) : (
+                    <p role="status" className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">
+                      El vendedor pausó este producto por ahora. Puedes escribirle para consultar cuándo vuelve a estar disponible.
+                    </p>
+                  ))}
                   {canBuy && (<Link
                     href={`/mensajes?userId=${encodeURIComponent(selectedProduct.sellerId || "")}&productId=${encodeURIComponent(selectedProduct.id)}`}
                     className="w-full h-12 rounded-xl bg-[#F28C28] hover:bg-[#e07b1b] text-on-primary font-body-md-medium text-body-md-medium font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"

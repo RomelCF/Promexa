@@ -1,0 +1,18 @@
+import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CreateOrderDto, OrderActionDto } from './dto/order.dto';
+import { ORDER_ACTIONS, OrderAction } from './domain/order';
+import { OrdersService } from './orders.service';
+
+@Controller('orders')
+@UseGuards(JwtAuthGuard)
+export class OrdersController {
+  constructor(private readonly orders: OrdersService) {}
+  @Post() create(@Request() req, @Body() body: CreateOrderDto) { return this.orders.create(req.user.userId, body); }
+  @Get('purchases') purchases(@Request() req) { return this.orders.purchases(req.user.userId); }
+  @Get('sales') sales(@Request() req) { return this.orders.sales(req.user.userId); }
+  @Patch(':id/:action') act(@Request() req, @Param('id') id: string, @Param('action') action: string, @Body() body: OrderActionDto) {
+    if (!(ORDER_ACTIONS as readonly string[]).includes(action)) throw new NotFoundException('Acción desconocida');
+    return this.orders.act(req.user.userId, id, action as OrderAction, body);
+  }
+}

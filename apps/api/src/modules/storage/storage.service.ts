@@ -17,13 +17,14 @@ export class StorageService {
       forcePathStyle: Boolean(this.config.get<string>('AWS_S3_ENDPOINT')?.trim()),
     });
   }
+  // shortcut: los vouchers se leen por URL pública no adivinable (UUID); si se exige privacidad, pedir sesión de comprador o vendedor.
   private validateKey(purpose: string, userId: string, file: string) {
-    if (!['avatar', 'post', 'cover'].includes(purpose) || !/^[a-zA-Z0-9_-]{1,100}$/.test(userId)
+    if (!['avatar', 'post', 'cover', 'voucher'].includes(purpose) || !/^[a-zA-Z0-9_-]{1,100}$/.test(userId)
       || !/^[a-f0-9-]{36}\.webp$/.test(file)) throw new NotFoundException();
     return `${purpose}/${userId}/${file}`;
   }
   async upload(purpose: string, userId: string, file?: { buffer: Buffer; size: number }) {
-    if (!['avatar', 'post', 'cover'].includes(purpose)) throw new BadRequestException('Destino de imagen invalido');
+    if (!['avatar', 'post', 'cover', 'voucher'].includes(purpose)) throw new BadRequestException('Destino de imagen invalido');
     if (!file?.buffer?.length) throw new BadRequestException('Selecciona una imagen');
     const max = (purpose === 'avatar' ? 5 : 10) * 1024 * 1024;
     if (file.size > max) throw new BadRequestException(`La imagen supera ${purpose === 'avatar' ? 5 : 10} MB`);

@@ -7,6 +7,7 @@ import { PostsModule } from './modules/posts/posts.module';
 import { MarketplaceModule } from './modules/marketplace/marketplace.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { ChatModule } from './modules/chat/chat.module';
+import { OrdersModule } from './modules/orders/orders.module';
 import { TelemetryShutdown } from './observability/telemetry';
 
 @Module({
@@ -23,6 +24,7 @@ import { TelemetryShutdown } from './observability/telemetry';
     ChatModule,
     StorageModule,
     MarketplaceModule,
+    OrdersModule,
   ],
 })
 export class AppModule {}

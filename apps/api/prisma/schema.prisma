@@ -50,6 +50,8 @@ model User {
   dailyAccesses          DailyUserAccess[]
   productViews           ProductView[]
   productFavorites       ProductFavorite[]
+  purchases              Order[]          @relation("BuyerOrders")
+  sales                  Order[]          @relation("SellerOrders")
 
   @@index([name])
   @@index([email])
@@ -189,6 +191,7 @@ model Product {
   seller       User     @relation("UserProducts", fields: [sellerId], references: [id], onDelete: Cascade)
   views        ProductView[]
   favorites    ProductFavorite[]
+  orders       Order[]
 
   @@index([sellerId])
   @@index([category])
@@ -243,4 +246,47 @@ model ProductFavorite {
   @@id([productId, userId])
   @@index([userId])
   @@map("product_favorites")
+}
+
+enum OrderStatus {
+  REQUESTED
+  ACCEPTED
+  PAID
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+// Compra directa comprador -> vendedor, sin carrito ni pasarela: el pago ocurre fuera
+// (Yape, Plin, transferencia) y se acredita con un voucher. Nombre, imagen y precio se
+// copian al pedido para que el historial (y una futura factura) no cambien si editan o
+// borran el producto.
+model Order {
+  id            String      @id @default(uuid())
+  productId     String?
+  buyerId       String
+  sellerId      String
+  productName   String      @db.VarChar(200)
+  productImage  String?     @db.VarChar(500)
+  unitPrice     Decimal     @db.Decimal(10, 2)
+  quantity      Int         @default(1)
+  status        OrderStatus @default(REQUESTED)
+  buyerNote     String?     @db.VarChar(500)
+  sellerNote    String?     @db.VarChar(500)
+  paymentMethod String?     @db.VarChar(20)
+  paymentProof  String?     @db.VarChar(500)
+  acceptedAt    DateTime?
+  paidAt        DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  product       Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+  buyer         User        @relation("BuyerOrders", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller        User        @relation("SellerOrders", fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([sellerId, status, createdAt])
+  @@index([buyerId, createdAt])
+  @@index([productId, status])
+  @@map("orders")
 }

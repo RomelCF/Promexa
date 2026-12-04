@@ -14,7 +14,8 @@
     "test:watch": "node --test --watch test/*.test.cjs",
     "benchmark:pc3": "node scripts/pc3-benchmark.cjs",
     "test:outbox": "node --test test/integration/outbox.test.cjs",
-    "test:neo4j": "node --test test/integration/neo4j.test.cjs"
+    "test:neo4j": "node --test test/integration/neo4j.test.cjs",
+    "test:orders": "node --test test/integration/orders.test.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",

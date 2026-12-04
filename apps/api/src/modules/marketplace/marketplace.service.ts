@@ -5,6 +5,7 @@ import { CreateProductDto } from './dto/product.dto';
 import { localDay } from '../analytics/analytics.service';
 import { interestRange, summarizeInterest } from './interest-metrics';
 const seller = { select: { name: true, isVerified: true, avatar: true } };
+const purchases = { select: { orders: { where: { status: 'COMPLETED' as const } } } };
 @Injectable()
 export class MarketplaceService {
   constructor(private readonly prisma: PrismaService) {}
@@ -17,8 +18,8 @@ export class MarketplaceService {
     return user;
   }
   private serialize(product: any) {
-    const { seller: profile, ...data } = product;
-    return { ...data, store: profile.name, sellerAvatar: profile.avatar, isVerified: profile.isVerified,
+    const { seller: profile, _count, ...data } = product;
+    return { ...data, purchases: _count?.orders ?? 0, store: profile.name, sellerAvatar: profile.avatar, isVerified: profile.isVerified,
       image: product.image || '', createdAt: product.createdAt.getTime() };
   }
 
@@ -58,12 +59,12 @@ export class MarketplaceService {
   }
 
   async find(id: string) {
-    const product = await this.prisma.product.findUnique({ where: { id, seller: { profileType: 'business' } }, include: { seller } });
+    const product = await this.prisma.product.findUnique({ where: { id, seller: { profileType: 'business' } }, include: { seller, _count: purchases } });
     if (!product) throw new NotFoundException('El producto ya no esta disponible');
     return this.serialize(product);
   }
   async list() {
-    const products = await this.prisma.product.findMany({ where: { seller: { profileType: 'business' } }, include: { seller }, orderBy: { createdAt: 'desc' } });
+    const products = await this.prisma.product.findMany({ where: { seller: { profileType: 'business' } }, include: { seller, _count: purchases }, orderBy: { createdAt: 'desc' } });
     return products.map(product => this.serialize(product));
   }
   async recordView(viewerId: string, productId: string, now = new Date()) {
@@ -173,7 +174,7 @@ export class MarketplaceService {
     await this.requireBusiness(userId);
     const result = await this.prisma.product.updateMany({ where: { id, sellerId: userId }, data: { status } });
     if (!result.count) throw new NotFoundException('Producto no encontrado o no pertenece a tu cuenta');
-    const product = await this.prisma.product.findUnique({ where: { id, seller: { profileType: 'business' } }, include: { seller } });
+    const product = await this.prisma.product.findUnique({ where: { id, seller: { profileType: 'business' } }, include: { seller, _count: purchases } });
     if (!product) throw new NotFoundException('Producto no encontrado');
     return this.serialize(product);
   }

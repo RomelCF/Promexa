@@ -115,6 +115,7 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npm run test:outbox
+      - run: npm run test:orders
 
   neo4j-graph-integration:
     name: Neo4j (grafo social real en contenedor efimero)

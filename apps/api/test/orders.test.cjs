@@ -1,0 +1,113 @@
+require('ts-node/register/transpile-only');
+require('reflect-metadata');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { nextStatus } = require('../src/modules/orders/domain/order');
+const { OrdersService } = require('../src/modules/orders/orders.service');
+
+const VOUCHER = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}/123e4567-e89b-12d3-a456-426614174000.webp`;
+
+function fixture() {
+  delete process.env.PUBLIC_API_URL; delete process.env.API_PORT;
+  const users = { ana: 'personal', beto: 'personal', tienda: 'business' };
+  const products = [{ id: 'polo', name: 'Polo', image: null, price: 25.5, status: 'Disponible', sellerId: 'tienda' }];
+  const orders = [], messages = [];
+  const matches = (row, where) => Object.entries(where).every(([k, v]) =>
+    v && typeof v === 'object' && !(v instanceof Date) ? ('in' in v ? v.in.includes(row[k]) : true) : row[k] === v);
+  const prisma = {
+    $transaction: async fn => fn(prisma),
+    user: { findUnique: async ({ where }) => (users[where.id] ? { profileType: users[where.id] } : null) },
+    product: { findFirst: async ({ where }) => products.find(p => p.id === where.id) || null },
+    order: {
+      findFirst: async ({ where }) => orders.find(o => matches(o, where)) || null,
+      findUnique: async ({ where }) => orders.find(o => o.id === where.id) || null,
+      findMany: async ({ where }) => orders.filter(o => matches(o, where)).map(o => ({ ...o })),
+      create: async ({ data }) => { const o = { id: `o${orders.length}`, status: 'REQUESTED', createdAt: new Date(Date.now() + orders.length), ...data }; orders.push(o); return o; },
+      updateMany: async ({ where, data }) => {
+        const o = orders.find(row => row.id === where.id && row.status === where.status);
+        if (!o) return { count: 0 };
+        Object.assign(o, data); return { count: 1 };
+      },
+    },
+    message: {
+      create: async ({ data }) => { messages.push({ createdAt: new Date(), ...data }); return data; },
+      groupBy: async ({ where }) => {
+        const groups = new Map();
+        for (const m of messages.filter(m => m.recipientId === where.recipientId)) {
+          const key = `${m.senderId}:${m.productId}`;
+          if (!groups.has(key) || m.createdAt < groups.get(key)._min.createdAt) groups.set(key, { senderId: m.senderId, productId: m.productId, _min: { createdAt: m.createdAt } });
+        }
+        return [...groups.values()];
+      },
+    },
+  };
+  return { service: new OrdersService(prisma), orders, messages, products };
+}
+
+test('reglas: solo el rol y el estado correctos hacen avanzar el pedido', () => {
+  assert.equal(nextStatus('REQUESTED', 'accept', 'seller'), 'ACCEPTED');
+  assert.equal(nextStatus('ACCEPTED', 'pay', 'buyer'), 'PAID');
+  assert.equal(nextStatus('PAID', 'reject-payment', 'seller'), 'ACCEPTED');
+  assert.equal(nextStatus('PAID', 'complete', 'seller'), 'COMPLETED');
+  assert.equal(nextStatus('ACCEPTED', 'cancel', 'buyer'), 'CANCELLED');
+  assert.throws(() => nextStatus('REQUESTED', 'accept', 'buyer'), e => e.code === 'forbidden');
+  assert.throws(() => nextStatus('REQUESTED', 'complete', 'seller'), e => e.code === 'invalid-state');
+  assert.throws(() => nextStatus('PAID', 'cancel', 'buyer'), e => e.code === 'invalid-state');
+  assert.throws(() => nextStatus('COMPLETED', 'reject', 'seller'), e => e.code === 'invalid-state');
+});
+
+test('flujo completo: solicitud, aceptación, voucher obligatorio y confirmación', async () => {
+  const f = fixture();
+  const order = await f.service.create('ana', { productId: 'polo', quantity: 2, note: 'Talla M' });
+  assert.equal(order.status, 'REQUESTED');
+  assert.equal(order.total, '51.00');
+  assert.match(f.messages[0].text, /Solicitud de compra: 2 × Polo/);
+  assert.equal(f.messages[0].recipientId, 'tienda');
+
+  await assert.rejects(f.service.act('ana', order.id, 'accept', {}), e => e.status === 403);
+  assert.equal((await f.service.act('tienda', order.id, 'accept', {})).status, 'ACCEPTED');
+
+  await assert.rejects(f.service.act('ana', order.id, 'pay', { paymentMethod: 'YAPE' }), e => e.status === 400);
+  await assert.rejects(f.service.act('ana', order.id, 'pay', { paymentMethod: 'YAPE', paymentProof: 'https://evil.com/x.webp' }), e => e.status === 400);
+  await assert.rejects(f.service.act('ana', order.id, 'pay', { paymentMethod: 'YAPE', paymentProof: VOUCHER('beto') }), e => e.status === 400);
+  const paid = await f.service.act('ana', order.id, 'pay', { paymentMethod: 'YAPE', paymentProof: VOUCHER('ana') });
+  assert.equal(paid.status, 'PAID');
+  assert.ok(paid.paidAt);
+
+  const completed = await f.service.act('tienda', order.id, 'complete', {});
+  assert.equal(completed.status, 'COMPLETED');
+  assert.equal(f.messages.length, 4);
+  await assert.rejects(f.service.act('beto', order.id, 'cancel', {}), e => e.status === 404);
+});
+
+test('voucher rechazado vuelve a ACEPTADO y limpia el comprobante', async () => {
+  const f = fixture();
+  const order = await f.service.create('ana', { productId: 'polo' });
+  await f.service.act('tienda', order.id, 'accept', {});
+  await f.service.act('ana', order.id, 'pay', { paymentMethod: 'PLIN', paymentProof: VOUCHER('ana') });
+  const back = await f.service.act('tienda', order.id, 'reject-payment', { note: 'Monto incompleto' });
+  assert.equal(back.status, 'ACCEPTED');
+  assert.equal(back.paymentProof, null);
+  assert.equal(back.sellerNote, 'Monto incompleto');
+});
+
+test('validaciones de creación: perfil, producto pausado, propio y pedido duplicado', async () => {
+  const f = fixture();
+  await assert.rejects(f.service.create('tienda', { productId: 'polo' }), e => e.status === 403);
+  await f.service.create('ana', { productId: 'polo' });
+  await assert.rejects(f.service.create('ana', { productId: 'polo' }), e => e.status === 409);
+  f.products[0].status = 'Reservado';
+  await assert.rejects(f.service.create('beto', { productId: 'polo' }), e => e.status === 409);
+  await assert.rejects(f.service.create('ana', { productId: 'nada' }), e => e.status === 404);
+});
+
+test('el vendedor ve las solicitudes en orden de primer contacto', async () => {
+  const f = fixture();
+  // beto escribió antes por el polo, aunque ana pidió la compra primero.
+  f.messages.push({ senderId: 'beto', recipientId: 'tienda', productId: 'polo', createdAt: new Date(Date.now() - 60000) });
+  await f.service.create('ana', { productId: 'polo' });
+  await f.service.create('beto', { productId: 'polo' });
+  assert.deepEqual((await f.service.sales('tienda')).map(o => o.buyerId), ['beto', 'ana']);
+  await assert.rejects(f.service.sales('ana'), e => e.status === 403);
+  assert.equal((await f.service.purchases('ana')).length, 1);
+});
