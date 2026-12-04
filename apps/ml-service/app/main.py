@@ -3,6 +3,7 @@ from typing import List, Optional
 from pydantic import BaseModel
 import os
 from contextlib import asynccontextmanager
+from opentelemetry import metrics
 from app.observability import ObservabilityMiddleware, configure_logging, start_telemetry
 
 configure_logging()
@@ -27,6 +28,11 @@ app = FastAPI(
     version="1.0.0"
 )
 app.add_middleware(ObservabilityMiddleware)
+
+# Identidad del modelo. Cambiar un peso o una regla de scoring exige subir MODEL_VERSION:
+# así cada métrica y cada respuesta indican qué versión la produjo (trazabilidad MLOps).
+MODEL_VERSION = "promexa-graph-v1"
+WEIGHTS = {"graph": 0.45, "tags": 0.35, "location": 0.20}
 
 class CandidateUser(BaseModel):
     id: str
@@ -54,7 +60,7 @@ class RecommendedUserItem(BaseModel):
     score: float
     mutual_count: int
     recommendation_reason: str
-    model_version: str = "promexa-graph-v1"
+    model_version: str = MODEL_VERSION
 
 class RecommendationResponse(BaseModel):
     user_id: str
@@ -113,7 +119,7 @@ def _score_candidate(candidate: CandidateUser, user_tags: set[str], user_locatio
     cand_location = (candidate.location or "").lower()
     location_score = _location_proximity(user_location, cand_location)
 
-    final_score = (_graph_affinity(mutual_count) * 0.45) + (tag_similarity * 0.35) + (location_score * 0.20)
+    final_score = (_graph_affinity(mutual_count) * WEIGHTS["graph"]) + (tag_similarity * WEIGHTS["tags"]) + (location_score * WEIGHTS["location"])
     final_percentage = round(min(99.0, max(55.0, final_score * 100)), 1)
 
     return RecommendedUserItem(
@@ -121,8 +127,29 @@ def _score_candidate(candidate: CandidateUser, user_tags: set[str], user_locatio
         score=final_percentage,
         mutual_count=mutual_count,
         recommendation_reason=_recommendation_reason(mutual_count, tag_similarity, candidate.is_verified),
-        model_version="promexa-graph-v1"
+        model_version=MODEL_VERSION
     )
+
+
+def _record_model_metrics(candidates: List[CandidateUser], items: List[RecommendedUserItem]) -> None:
+    """Señales de drift exportadas por OpenTelemetry a Prometheus, etiquetadas por versión del modelo.
+
+    - Entradas (data drift): amigos en común por candidato y candidatos sin tags o sin ubicación.
+    - Salidas (concept drift): distribución de scores; si se desplaza sin cambiar la versión, algo cambió en los datos.
+    """
+    meter = metrics.get_meter("promexa-ml")
+    attrs = {"model_version": MODEL_VERSION}
+    mutual = meter.create_histogram("ml.candidate.mutual_count", unit="{friend}")
+    missing = meter.create_counter("ml.candidate.missing_features", unit="{candidate}")
+    for candidate in candidates:
+        mutual.record(candidate.mutual_count or 0, attrs)
+        if not candidate.tags:
+            missing.add(1, {**attrs, "feature": "tags"})
+        if not candidate.location:
+            missing.add(1, {**attrs, "feature": "location"})
+    score = meter.create_histogram("ml.recommendation.score", unit="%")
+    for item in items:
+        score.record(item.score, attrs)
 
 
 @app.post("/recommendations/users", response_model=RecommendationResponse, dependencies=[Depends(verify_internal_token)])
@@ -136,6 +163,8 @@ def get_user_recommendations(req: RecommendationRequest):
     for candidate in candidates:
         scored_items.append(_score_candidate(candidate, user_tags, user_location))
 
+    _record_model_metrics(candidates, scored_items)
+
     # Ordenar por afinidad ML descendente
     scored_items.sort(key=lambda x: x.score, reverse=True)
     limit = req.limit or 12
@@ -143,5 +172,5 @@ def get_user_recommendations(req: RecommendationRequest):
     return RecommendationResponse(
         user_id=req.user_id,
         recommended_users=scored_items[:limit],
-        model_version="promexa-graph-v1"
+        model_version=MODEL_VERSION
     )
