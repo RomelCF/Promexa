@@ -17,7 +17,7 @@ export class ChatController {
 
   @Post('read/:senderId')
   markAsRead(@Request() req, @Param('senderId') senderId: string) {
-    return this.chat.markAsRead(req.user.userId, senderId);
+    return this.chat.markAsRead(req.user.userId, senderId)
   }
 }
 

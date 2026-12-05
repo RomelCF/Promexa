@@ -23,7 +23,7 @@ async function bootstrap() {
     await adapter.connect(config);
     app.useWebSocketAdapter(adapter);
   }
-  app.enableShutdownHooks()
+  app.enableShutdownHooks();
 
   // Global API prefix
   app.setGlobalPrefix('api/v1');
