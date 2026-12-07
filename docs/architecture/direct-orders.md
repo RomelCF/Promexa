@@ -1,6 +1,6 @@
 # Pedidos directos (compra sin carrito ni pasarela)
 
-El comprador pide **un producto** al vendedor; el vendedor decide a quién venderle; el pago ocurre fuera de Promexa (Yape, Plin o transferencia) y se acredita con un **voucher obligatorio**. Cada paso queda registrado y aparece como mensaje en el chat entre ambos.
+El comprador solicita unidades de un producto o personas para un servicio; el vendedor decide a quién atender; el pago ocurre fuera de Promexa (Yape, Plin o transferencia) y se acredita con un **voucher obligatorio**. Cada paso queda registrado y aparece como mensaje en el chat entre ambos.
 
 ## Estados
 
@@ -26,12 +26,34 @@ Las reglas viven en `apps/api/src/modules/orders/domain/order.ts` (función pura
 
 | Método | Ruta | Quién |
 |---|---|---|
-| `POST` | `/orders` `{ productId, quantity?, note? }` | Comprador (cuenta personal) |
+| `POST` | `/orders` `{ productId, quantity?, deliveryMethod, pickupAt?, deliveryAddress?, deliveryLatitude?, deliveryLongitude?, note? }` | Comprador (cuenta personal) |
 | `GET` | `/orders/purchases` | Comprador |
 | `GET` | `/orders/sales` | Vendedor (cuenta de negocio) |
 | `PATCH` | `/orders/:id/:action` `{ paymentMethod?, paymentProof?, note? }` | Según la acción |
 
 `action` ∈ `accept`, `reject`, `pay`, `reject-payment`, `complete`, `cancel`.
+
+## Modalidad y estimación de entrega
+
+- `quantity` representa unidades para productos y personas para servicios.
+- `deliveryMethod` debe ser una modalidad ofrecida por el producto (`pickup` o `shipping`). Si se ofrece más de una, el comprador elige una.
+- Para `pickup` se exige `pickupAt` futuro en formato ISO 8601. Para `shipping` se exigen `deliveryLatitude` y `deliveryLongitude`; `deliveryAddress` es la etiqueta legible, no la fuente del cálculo de ruta.
+- Las cuentas de negocio y compradores marcan el punto en un mapa Leaflet con teselas públicas de OpenStreetMap. Las teselas revelan al servidor OSM la zona visible y la IP del visitante; el marcador exacto se envía solo al API de Promexa. El API intenta obtener el nombre de la dirección con el Nominatim autoalojado. Si no puede, el negocio puede escribir el nombre manualmente; la selección de mapa sigue siendo obligatoria para ofertas nuevas.
+- Los pedidos de envío guardan el punto del comprador y el punto de negocio en el perfil. El catálogo muestra el nombre de la ubicación configurada por el negocio.
+- `POST /locations/reverse` acepta coordenadas y devuelve una etiqueta usando únicamente el Nominatim local.
+- Las solicitudes guardan una copia de la modalidad, dirección, tiempo de preparación, distancia, duración y hora estimada; la información no cambia si después se edita la oferta.
+- El envío geocodifica ambas direcciones y calcula una ruta en **servicios autoalojados**: `NOMINATIM_BASE_URL` (por defecto `http://localhost:8080`) y `OSRM_BASE_URL` (por defecto `http://localhost:5000`). No se envían direcciones a proveedores externos. La configuración solo acepta hosts locales o nombres de servicio `nominatim`/`osrm`.
+- Para que el cálculo funcione, esos servicios deben estar ejecutándose con datos de mapas de Perú. Si no están disponibles o una dirección no se puede ubicar, la compra se rechaza con un error visible; no se guarda una ETA inventada. La ETA aproximada suma la duración de la ruta y el tiempo de preparación, sin incluir tráfico en tiempo real.
+
+### Preparar rutas locales para Lima
+
+En Windows, desde la raíz del repositorio, ejecutar:
+
+```powershell
+.\apps\api\scripts\setup-osrm-lima.ps1
+```
+
+El script descarga el extracto PBF de Lima de BBBike, verifica su checksum, prepara el grafo con OSRM y levanta `docker-compose.maps.yml`. Los archivos descargados y generados se guardan bajo `data/osrm-lima/` (excluido de Git); el contenedor publica OSRM solo en `localhost:5000` y limita su memoria a 2 GB. La cobertura se limita al área del extracto de Lima: si un punto queda fuera y no existe ruta, el pedido no se crea y el API muestra el motivo. El mapa de origen es OpenStreetMap; conserva la atribución OSM mostrada en la interfaz.
 
 ## Integración futura: facturación electrónica (SUNAT)
 

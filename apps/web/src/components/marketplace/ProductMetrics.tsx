@@ -49,8 +49,10 @@ export default function ProductMetrics({ token, refreshKey }: { token: string; r
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [days, setDays] = useState('all');
+  const [expanded, setExpanded] = useState(false);
   const [sort, setSort] = useState<'uniqueViewers' | 'uniqueConsultants' | 'favorites'>('uniqueViewers');
   useEffect(() => {
+    if (!expanded) return;
     const controller = new AbortController();
     setLoading(true); setError(''); setMetrics(null);
     const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
@@ -63,15 +65,20 @@ export default function ProductMetrics({ token, refreshKey }: { token: string; r
       .catch(err => { if (!controller.signal.aborted) setError(err.message || 'No se pudieron cargar las estadísticas.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [token, refreshKey, revision, days]);
+  }, [token, refreshKey, revision, days, expanded]);
   const products = [...(metrics?.products || [])].sort((a, b) => b[sort] - a[sort] || a.name.localeCompare(b.name));
   const previous = metrics?.previous;
-  return <section aria-labelledby="product-interest-title" className="rounded-2xl border border-surface-container bg-surface-container-lowest p-5 space-y-4 shadow-sm">
-    <div className="flex flex-wrap items-start justify-between gap-4">
+  return <details aria-labelledby="product-interest-title" onToggle={event => setExpanded(event.currentTarget.open)}
+    className="group rounded-2xl border border-surface-container bg-surface-container-lowest p-5 shadow-sm">
+    <summary className="flex cursor-pointer list-none items-start justify-between gap-4 [&::-webkit-details-marker]:hidden">
       <div>
         <h2 id="product-interest-title" className="text-lg font-bold text-on-surface">Interés y atención de tu negocio</h2>
         <p className="text-sm text-on-surface-variant mt-1">Descubre que ofertas generan visitas y conversaciónes. Solo tu negocio ve estas cifras.</p>
       </div>
+      <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-outline">expand_more</span>
+    </summary>
+    <div className="mt-4 space-y-4">
+      <div className="flex flex-wrap items-start justify-end gap-4">
       <div className="flex items-center gap-2">
         <select aria-label="Periodo de estadísticas" value={days} onChange={e => setDays(e.target.value)} className="rounded-lg bg-surface-container px-3 py-2 text-sm">
           <option value="all">Acumulado</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option>
@@ -113,6 +120,7 @@ export default function ProductMetrics({ token, refreshKey }: { token: string; r
           </tr>)}</tbody>
         </table></div>
       </>}
-    </>}
-  </section>;
+      </>}
+    </div>
+  </details>;
 }

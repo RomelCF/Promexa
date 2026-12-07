@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, IsNotEmpty, MaxLength, IsOptional, IsUrl } from 'class-validator';
+import { IsEmail, IsString, IsNotEmpty, MaxLength, IsOptional, IsUrl, IsNumber, Min, Max } from 'class-validator';
 
 export class UpdateProfileDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
@@ -32,4 +32,28 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(1000)
   bio?: string | null;
+
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() || null : value)
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  businessAddress?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  businessLatitude?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  businessLongitude?: number | null;
+
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() || null : value)
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  businessHours?: string | null;
 }

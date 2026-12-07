@@ -2,7 +2,9 @@ require('ts-node/register/transpile-only');
 require('reflect-metadata');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { ValidationPipe } = require('@nestjs/common');
 const { nextStatus } = require('../src/modules/orders/domain/order');
+const { CreateOrderDto } = require('../src/modules/orders/dto/order.dto');
 const { OrdersService } = require('../src/modules/orders/orders.service');
 
 const VOUCHER = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}/123e4567-e89b-12d3-a456-426614174000.webp`;
@@ -10,8 +12,16 @@ const VOUCHER = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}
 function fixture() {
   delete process.env.PUBLIC_API_URL; delete process.env.API_PORT;
   const users = { ana: 'personal', beto: 'personal', tienda: 'business' };
-  const products = [{ id: 'polo', name: 'Polo', image: null, price: 25.5, status: 'Disponible', sellerId: 'tienda' }];
+  const products = [{
+    id: 'polo', name: 'Polo', image: null, price: 25.5, status: 'Disponible', sellerId: 'tienda',
+    category: 'Moda', deliveryOptions: ['pickup', 'shipping'], preparationTimeMinutes: 15,
+    seller: { businessAddress: 'Av. Lima 123, Lima', businessLatitude: -12.1, businessLongitude: -77.1 },
+  }];
   const orders = [], messages = [];
+  const routeEstimator = {
+    estimate: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
+    estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
+  };
   const matches = (row, where) => Object.entries(where).every(([k, v]) =>
     v && typeof v === 'object' && !(v instanceof Date) ? ('in' in v ? v.in.includes(row[k]) : true) : row[k] === v);
   const prisma = {
@@ -41,8 +51,10 @@ function fixture() {
       },
     },
   };
-  return { service: new OrdersService(prisma), orders, messages, products };
+  return { service: new OrdersService(prisma, routeEstimator), orders, messages, products };
 }
+
+const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
 
 test('reglas: solo el rol y el estado correctos hacen avanzar el pedido', () => {
   assert.equal(nextStatus('REQUESTED', 'accept', 'seller'), 'ACCEPTED');
@@ -58,10 +70,20 @@ test('reglas: solo el rol y el estado correctos hacen avanzar el pedido', () => 
 
 test('flujo completo: solicitud, aceptación, voucher obligatorio y confirmación', async () => {
   const f = fixture();
-  const order = await f.service.create('ana', { productId: 'polo', quantity: 2, note: 'Talla M' });
+  const order = await f.service.create('ana', {
+    productId: 'polo', quantity: 2, note: 'Talla M', deliveryMethod: 'shipping', deliveryAddress: 'Jr. Lima 456, Lima',
+    deliveryLatitude: -12.05, deliveryLongitude: -77.03,
+  });
   assert.equal(order.status, 'REQUESTED');
   assert.equal(order.total, '51.00');
-  assert.match(f.messages[0].text, /Solicitud de compra: 2 × Polo/);
+  assert.equal(order.itemType, 'product');
+  assert.equal(order.routeDistanceKm, 2.4);
+  assert.equal(order.routeDurationMinutes, 12);
+  assert.equal(order.preparationTimeMinutes, 15);
+  assert.equal(order.deliveryLatitude, -12.05);
+  assert.equal(order.deliveryLongitude, -77.03);
+  assert.ok(new Date(order.estimatedDeliveryAt) > new Date(order.createdAt));
+  assert.match(f.messages[0].text, /Solicitud de compra: 2 unidades × Polo/);
   assert.equal(f.messages[0].recipientId, 'tienda');
 
   await assert.rejects(f.service.act('ana', order.id, 'accept', {}), e => e.status === 403);
@@ -82,7 +104,7 @@ test('flujo completo: solicitud, aceptación, voucher obligatorio y confirmació
 
 test('voucher rechazado vuelve a ACEPTADO y limpia el comprobante', async () => {
   const f = fixture();
-  const order = await f.service.create('ana', { productId: 'polo' });
+  const order = await f.service.create('ana', { productId: 'polo', ...pickup });
   await f.service.act('tienda', order.id, 'accept', {});
   await f.service.act('ana', order.id, 'pay', { paymentMethod: 'PLIN', paymentProof: VOUCHER('ana') });
   const back = await f.service.act('tienda', order.id, 'reject-payment', { note: 'Monto incompleto' });
@@ -93,21 +115,41 @@ test('voucher rechazado vuelve a ACEPTADO y limpia el comprobante', async () => 
 
 test('validaciones de creación: perfil, producto pausado, propio y pedido duplicado', async () => {
   const f = fixture();
-  await assert.rejects(f.service.create('tienda', { productId: 'polo' }), e => e.status === 403);
-  await f.service.create('ana', { productId: 'polo' });
-  await assert.rejects(f.service.create('ana', { productId: 'polo' }), e => e.status === 409);
+  await assert.rejects(f.service.create('tienda', { productId: 'polo', ...pickup }), e => e.status === 403);
+  await f.service.create('ana', { productId: 'polo', ...pickup });
+  await assert.rejects(f.service.create('ana', { productId: 'polo', ...pickup }), e => e.status === 409);
   f.products[0].status = 'Reservado';
-  await assert.rejects(f.service.create('beto', { productId: 'polo' }), e => e.status === 409);
-  await assert.rejects(f.service.create('ana', { productId: 'nada' }), e => e.status === 404);
+  await assert.rejects(f.service.create('beto', { productId: 'polo', ...pickup }), e => e.status === 409);
+  await assert.rejects(f.service.create('ana', { productId: 'nada', ...pickup }), e => e.status === 404);
 });
 
 test('el vendedor ve las solicitudes en orden de primer contacto', async () => {
   const f = fixture();
   // beto escribió antes por el polo, aunque ana pidió la compra primero.
   f.messages.push({ senderId: 'beto', recipientId: 'tienda', productId: 'polo', createdAt: new Date(Date.now() - 60000) });
-  await f.service.create('ana', { productId: 'polo' });
-  await f.service.create('beto', { productId: 'polo' });
+  await f.service.create('ana', { productId: 'polo', ...pickup });
+  await f.service.create('beto', { productId: 'polo', ...pickup });
   assert.deepEqual((await f.service.sales('tienda')).map(o => o.buyerId), ['beto', 'ana']);
   await assert.rejects(f.service.sales('ana'), e => e.status === 403);
   assert.equal((await f.service.purchases('ana')).length, 1);
+});
+
+test('validaciones de modalidad y fecha de recojo', async () => {
+  const f = fixture();
+  await assert.rejects(f.service.create('ana', { productId: 'polo', deliveryMethod: 'pickup' }), e => e.status === 400);
+  await assert.rejects(f.service.create('ana', { productId: 'polo', deliveryMethod: 'pickup', pickupAt: '2020-01-01T10:00:00Z' }), e => e.status === 400);
+  await assert.rejects(f.service.create('ana', { productId: 'polo', deliveryMethod: 'shipping' }), e => e.status === 400);
+  await assert.rejects(f.service.create('ana', { productId: 'polo', deliveryMethod: 'delivery', deliveryAddress: 'Lima' }), e => e.status === 400);
+});
+
+test('el DTO exige fecha y hora ISO completas para el recojo', async () => {
+  const pipe = new ValidationPipe({ whitelist: true, transform: true });
+  const metadata = { type: 'body', metatype: CreateOrderDto };
+  await assert.rejects(pipe.transform({
+    productId: 'polo', deliveryMethod: 'pickup', pickupAt: '2027-01-01',
+  }, metadata));
+  const valid = await pipe.transform({
+    productId: 'polo', deliveryMethod: 'pickup', pickupAt: '2027-01-01T10:00:00.000Z',
+  }, metadata);
+  assert.equal(valid.pickupAt, '2027-01-01T10:00:00.000Z');
 });

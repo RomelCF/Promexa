@@ -88,7 +88,7 @@ export default function PedidosPage() {
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-on-surface">{isSeller ? 'Solicitudes de venta' : 'Mis compras'}</h1>
+          <h1 className="text-2xl font-bold text-on-surface">{isSeller ? 'Solicitudes de venta' : 'Historial y Pagos'}</h1>
           <p className="text-sm text-on-surface-variant">
             {isSeller
               ? 'Ordenadas por quién te escribió primero por cada producto. Tú decides a quién vender.'
@@ -134,7 +134,7 @@ export default function PedidosPage() {
                       <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${status.className}`}>{status.text}</span>
                     </div>
                     <p className="text-sm text-on-surface-variant">
-                      {order.quantity} × S/ {order.unitPrice} = <strong className="text-on-surface">S/ {order.total}</strong>
+                      {order.quantity} {order.itemType === 'service' ? 'personas' : 'unidades'} × S/ {order.unitPrice} = <strong className="text-on-surface">S/ {order.total}</strong>
                     </p>
                     <p className="text-xs text-outline">
                       {isSeller ? 'Comprador' : 'Vendedor'}: <span className="font-semibold text-on-surface-variant">{other?.name || '—'}</span>
@@ -147,6 +147,21 @@ export default function PedidosPage() {
                   </Link>
                 </div>
 
+                {order.deliveryMethod && (
+                  <div className="rounded-lg bg-surface-container-low px-3 py-2.5 space-y-1 text-sm text-on-surface-variant">
+                    <p className="font-semibold text-on-surface">
+                      {order.deliveryMethod === 'pickup' ? 'Recojo en local' : 'Envío a domicilio'}
+                    </p>
+                    {order.pickupAt && <p>Fecha de recojo solicitada: {when(order.pickupAt)}</p>}
+                    {order.deliveryAddress && <p>Dirección de entrega: {order.deliveryAddress}</p>}
+                    {order.routeDistanceKm != null && <p>Distancia aproximada: {order.routeDistanceKm} km</p>}
+                    {order.routeDurationMinutes != null && <p>Tiempo de ruta: aproximadamente {order.routeDurationMinutes} min</p>}
+                    {order.preparationTimeMinutes != null && order.preparationTimeMinutes > 0 && (
+                      <p>Preparación del vendedor: {order.preparationTimeMinutes} min</p>
+                    )}
+                    {order.estimatedDeliveryAt && <p>Entrega estimada: {when(order.estimatedDeliveryAt)}</p>}
+                  </div>
+                )}
                 {order.buyerNote && <p className="text-sm bg-surface-container-low rounded-lg px-3 py-2">💬 “{order.buyerNote}”</p>}
                 {order.sellerNote && <p className="text-sm bg-amber-50 text-amber-800 rounded-lg px-3 py-2">Nota del vendedor: {order.sellerNote}</p>}
                 {order.paymentProof && (
@@ -202,7 +217,7 @@ export default function PedidosPage() {
                         onChange={(e) => setVouchers(previous => ({ ...previous, [order.id]: e.target.files?.[0] }))}
                         className="text-sm max-w-[220px]" />
                       {button(busy === order.id ? 'Enviando...' : 'Enviar voucher', () => pay(order), 'primary')}
-                      {button('Cancelar', () => act(order, 'cancel'), 'danger')}
+                      {button('Cancelar pedido', () => act(order, 'cancel'), 'danger')}
                     </div>
                   </div>
                 )}

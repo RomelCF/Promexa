@@ -86,7 +86,9 @@ test('empty catalogue returns real zeros and unavailable response times', async 
 
 test('read-only product access never records a view implicitly', async () => {
   const f = fixture();
-  f.prisma.product.findUnique = async () => ({ id: 'p', createdAt: new Date(), seller: { name: 'Store' } });
+  f.prisma.product.findUnique = async () => ({
+    id: 'p', deliveryOptions: ['shipping'], createdAt: new Date(), seller: { name: 'Store' },
+  });
   f.prisma.product.findMany = async () => [];
   await f.service.find('p');
   await f.service.list();

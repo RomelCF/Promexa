@@ -13,6 +13,10 @@ export interface UserProfile {
   avatar: string | null;
   coverImage?: string | null;
   bio?: string | null;
+  businessAddress?: string | null;
+  businessLatitude?: number | null;
+  businessLongitude?: number | null;
+  businessHours?: string | null;
   role: Role;
 }
 
@@ -33,6 +37,10 @@ interface AuthContextType {
     avatar: string | null;
     coverImage?: string | null;
     bio?: string | null;
+    businessAddress?: string | null;
+    businessLatitude?: number | null;
+    businessLongitude?: number | null;
+    businessHours?: string | null;
   }) => Promise<void>;
   logout: () => void;
 }
@@ -141,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const updateProfile = async (data: { name: string; email: string; avatar: string | null }) => {
+  const updateProfile: AuthContextType['updateProfile'] = async (data) => {
     const res = await fetch('/api/users/me', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

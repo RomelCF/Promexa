@@ -3,7 +3,7 @@ import { friendshipIndex } from '../recommendations/friendship-index';
 import { SocialGraphService } from '../recommendations/social-graph.service';
 import { JsonLogger } from '../../observability/json.logger';
 import { FriendRequestsFacade } from '../friend-requests/presentation/friend-requests.facade';
-import { Injectable, ConflictException, NotFoundException, BadRequestException, UnauthorizedException, OnModuleInit } from '@nestjs/common';
+import { Injectable, ConflictException, NotFoundException, BadRequestException, ForbiddenException, UnauthorizedException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -86,6 +86,62 @@ export class UsersService implements OnModuleInit {
 
   async updateProfile(userId: string, data: UpdateProfileDto) {
     try {
+      const locationChanged = data.businessAddress !== undefined
+        || data.businessLatitude !== undefined
+        || data.businessLongitude !== undefined;
+      let locationProfile: {
+        profileType: string;
+        businessAddress: string | null;
+        businessLatitude: number | null;
+        businessLongitude: number | null;
+      } | null = null;
+      if (locationChanged || data.businessHours !== undefined) {
+        locationProfile = await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { profileType: true, businessAddress: true, businessLatitude: true, businessLongitude: true },
+        });
+        if (!locationProfile) throw new NotFoundException('Usuario no encontrado');
+        if (locationProfile.profileType !== 'business') throw new ForbiddenException('Solo las cuentas de negocio pueden configurar los datos del local');
+      }
+      if (data.businessLatitude !== undefined && data.businessLongitude === undefined
+        && locationProfile?.businessLongitude == null
+        || data.businessLongitude !== undefined && data.businessLatitude === undefined
+        && locationProfile?.businessLatitude == null) {
+        throw new BadRequestException('Selecciona el punto completo en el mapa');
+      }
+      const nextLatitude = data.businessLatitude !== undefined
+        ? data.businessLatitude
+        : locationProfile?.businessLatitude ?? null;
+      const nextLongitude = data.businessLongitude !== undefined
+        ? data.businessLongitude
+        : locationProfile?.businessLongitude ?? null;
+      if ((nextLatitude === null) !== (nextLongitude === null)) {
+        throw new BadRequestException('Las coordenadas de ubicación deben incluir latitud y longitud');
+      }
+      const nextAddress = data.businessAddress !== undefined
+        ? data.businessAddress
+        : locationProfile?.businessAddress ?? null;
+      const removingAddressName = data.businessAddress === null && Boolean(locationProfile?.businessAddress);
+      const removingMapPoint = data.businessLatitude === null && data.businessLongitude === null
+        && (locationProfile?.businessLatitude != null || locationProfile?.businessLongitude != null);
+      const removingLastLocation = locationChanged && !nextAddress?.trim() && nextLatitude === null;
+      if (removingAddressName || removingMapPoint || removingLastLocation) {
+        const pickupProducts = await this.prisma.product.count({
+          where: { sellerId: userId, deliveryOptions: { hasSome: ['pickup', 'shipping'] } },
+        });
+        if (pickupProducts) {
+          throw new BadRequestException('Actualiza o elimina tus productos antes de quitar su dirección o ubicación');
+        }
+      }
+      if (data.businessHours === null) {
+        const serviceProducts = await this.prisma.product.count({
+          where: { sellerId: userId, category: 'Servicios' },
+        });
+        if (serviceProducts) {
+          throw new BadRequestException('Actualiza o elimina tus servicios antes de quitar el horario de atención');
+        }
+      }
+
       const updateData: any = {
         name: data.name,
         email: data.email,
@@ -93,6 +149,10 @@ export class UsersService implements OnModuleInit {
       };
       if (data.bio !== undefined) updateData.bio = data.bio;
       if (data.coverImage !== undefined) updateData.coverImage = data.coverImage;
+      if (data.businessAddress !== undefined) updateData.businessAddress = data.businessAddress;
+      if (data.businessLatitude !== undefined) updateData.businessLatitude = data.businessLatitude;
+      if (data.businessLongitude !== undefined) updateData.businessLongitude = data.businessLongitude;
+      if (data.businessHours !== undefined) updateData.businessHours = data.businessHours;
 
       return await this.prisma.user.update({
         where: { id: userId },
@@ -105,6 +165,10 @@ export class UsersService implements OnModuleInit {
           coverImage: true,
           bio: true,
           profileType: true,
+          businessAddress: true,
+          businessLatitude: true,
+          businessLongitude: true,
+          businessHours: true,
           role: true,
           isVerified: true,
           createdAt: true,

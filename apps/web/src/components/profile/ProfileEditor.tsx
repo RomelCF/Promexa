@@ -7,6 +7,8 @@ import CoverCropper from './CoverCropper';
 import ImagePicker from './ImagePicker';
 import { uploadImage } from '@/lib/upload-image';
 import { useAuth } from '@/lib/auth-context';
+import { reverseGeocodeLocation } from '@/lib/location';
+import LocationPicker from '@/components/location/LocationPicker';
 
 export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
   const { user, token, updateProfile } = useAuth();
@@ -15,6 +17,13 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
   const [avatar, setAvatar] = useState(user?.avatar || '');
   const [coverImage, setCoverImage] = useState(user?.coverImage || '');
   const [bio, setBio] = useState(user?.bio || '');
+  const [businessAddress, setBusinessAddress] = useState(user?.businessAddress || '');
+  const [businessLatitude, setBusinessLatitude] = useState<number | null>(user?.businessLatitude ?? null);
+  const [businessLongitude, setBusinessLongitude] = useState<number | null>(user?.businessLongitude ?? null);
+  const [locationLookupLoading, setLocationLookupLoading] = useState(false);
+  const [locationLookupMessage, setLocationLookupMessage] = useState('');
+  const locationLookupId = React.useRef(0);
+  const [businessHours, setBusinessHours] = useState(user?.businessHours || '');
 
   const [photo, setPhoto] = useState<File | null>(null);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -31,6 +40,13 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
     setAvatar(user?.avatar || '');
     setCoverImage(user?.coverImage || '');
     setBio(user?.bio || '');
+    setBusinessAddress(user?.businessAddress || '');
+    setBusinessLatitude(user?.businessLatitude ?? null);
+    setBusinessLongitude(user?.businessLongitude ?? null);
+    setLocationLookupLoading(false);
+    setLocationLookupMessage('');
+    locationLookupId.current += 1;
+    setBusinessHours(user?.businessHours || '');
     setPhoto(null);
     setCropFile(null);
     setCoverFile(null);
@@ -39,9 +55,37 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
     setSuccess('');
   };
 
+  const selectBusinessPoint = async (latitude: number, longitude: number) => {
+    const lookupId = ++locationLookupId.current;
+    setBusinessLatitude(latitude);
+    setBusinessLongitude(longitude);
+    setBusinessAddress('');
+    setLocationLookupLoading(true);
+    setLocationLookupMessage('');
+    setError('');
+    try {
+      const address = await reverseGeocodeLocation(token, { latitude, longitude });
+      if (lookupId !== locationLookupId.current) return;
+      if (address) setBusinessAddress(address);
+      else setLocationLookupMessage('No se pudo identificar la dirección. Escribe su nombre en el campo de abajo.');
+    } catch {
+      if (lookupId === locationLookupId.current) {
+        setLocationLookupMessage('No se pudo identificar la dirección. Escribe su nombre en el campo de abajo.');
+      }
+    } finally {
+      if (lookupId === locationLookupId.current) setLocationLookupLoading(false);
+    }
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving || cropFile || coverCropFile) return;
+    if (user?.profileType === 'business'
+      && ((businessLatitude === null) !== (businessLongitude === null)
+        || (businessLatitude !== null && !businessAddress.trim()))) {
+      setError('Selecciona el punto completo y confirma el nombre de la dirección.');
+      return;
+    }
     setSaving(true);
     setError('');
     setSuccess('');
@@ -61,6 +105,12 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
         avatar: uploadedAvatar || null,
         coverImage: uploadedCover || null,
         bio: bio.trim() || null,
+        ...(user?.profileType === 'business' ? {
+          businessAddress: businessAddress.trim() || null,
+          businessLatitude,
+          businessLongitude,
+          businessHours: businessHours.trim() || null,
+        } : {}),
       });
 
       setSuccess('Tu perfil se actualizó correctamente.');
@@ -236,6 +286,63 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
                 Esta descripción aparecerá debajo de tu nombre en tu perfil público de Promexa.
               </p>
             </div>
+
+            {user?.profileType === 'business' && (
+              <div>
+                <p className="block text-sm font-medium text-on-surface mb-1.5">Ubicación del negocio</p>
+                <LocationPicker
+                  latitude={businessLatitude}
+                  longitude={businessLongitude}
+                  onSelect={selectBusinessPoint}
+                />
+                {locationLookupLoading && <p className="mt-1 text-xs text-outline">Buscando el nombre de la dirección...</p>}
+                {locationLookupMessage && <p className="mt-1 text-xs text-amber-700">{locationLookupMessage}</p>}
+                <label htmlFor="business-address" className="block text-sm font-medium text-on-surface mt-3">
+                  Nombre de la dirección
+                </label>
+                <textarea
+                  id="business-address"
+                  maxLength={500}
+                  rows={2}
+                  required={businessLatitude !== null && businessLongitude !== null}
+                  value={businessAddress}
+                  onChange={(event) => {
+                    locationLookupId.current += 1;
+                    setLocationLookupLoading(false);
+                    setBusinessAddress(event.target.value);
+                    setSuccess('');
+                  }}
+                  placeholder="Se detecta al marcar el mapa; puedes corregirla o escribirla si no se detecta"
+                  className="mt-1.5 w-full rounded-xl border border-outline-variant/60 px-3.5 py-2.5 text-sm focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 transition-all outline-none resize-y"
+                />
+                <p className="text-xs text-outline mt-1">
+                  El punto se usa para calcular las rutas. El nombre aparecerá en el catálogo; si el mapa no puede detectarlo, escríbelo aquí.
+                </p>
+              </div>
+            )}
+
+            {user?.profileType === 'business' && (
+              <div>
+                <label htmlFor="business-hours" className="block text-sm font-medium text-on-surface">
+                  Horario de atención
+                </label>
+                <textarea
+                  id="business-hours"
+                  maxLength={500}
+                  rows={2}
+                  value={businessHours}
+                  onChange={(event) => {
+                    setBusinessHours(event.target.value);
+                    setSuccess('');
+                  }}
+                  placeholder="Ej. Lunes a viernes, 9:00 a. m. a 6:00 p. m."
+                  className="mt-1.5 w-full rounded-xl border border-outline-variant/60 px-3.5 py-2.5 text-sm focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 transition-all outline-none resize-y"
+                />
+                <p className="text-xs text-outline mt-1">
+                  Es obligatorio para publicar servicios. Aparecerá en sus ofertas de servicios.
+                </p>
+              </div>
+            )}
           </fieldset>
 
           {error && (

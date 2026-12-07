@@ -450,7 +450,7 @@ export default function Header() {
                   : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
               }`}
             >
-              Pedidos
+              {user.profileType === 'personal' ? 'Historial y Pagos' : 'Pedidos'}
             </Link>
           )}
 

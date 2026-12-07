@@ -41,7 +41,9 @@ function favoritesFixture(profileType = 'personal') {
   const prisma = {
     user: { findUnique: async () => ({ profileType }) },
     product: {
-      findUnique: async ({ where }) => where.id === 'a' ? { id: 'a', seller: { name: 'Store' }, createdAt: new Date() } : null,
+      findUnique: async ({ where }) => where.id === 'a'
+        ? { id: 'a', deliveryOptions: ['shipping'], seller: { name: 'Store' }, createdAt: new Date() }
+        : null,
       findMany: async ({ where }) => where.id.in.filter(id => id === 'a').map(id => ({ id })),
     },
     productFavorite: {

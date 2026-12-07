@@ -9,10 +9,13 @@ const { UsersController } = require('../src/modules/users/users.controller');
 const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
 const validate = body => pipe.transform(body, { type: 'body', metatype: UpdateProfileDto });
 test('normalizes profile fields and allows removing a photo', async () => {
-  const result = await validate({ name: ' Alice ', email: ' ALICE@example.com ', avatar: '' });
+  const result = await validate({ name: ' Alice ', email: ' ALICE@example.com ', avatar: '', businessAddress: '  Av. Central 123  ', businessHours: '  Lun-vie 9:00-18:00  ' });
   assert.equal(result.name, 'Alice');
   assert.equal(result.email, 'alice@example.com');
   assert.equal(result.avatar, null);
+  assert.equal(result.businessAddress, 'Av. Central 123');
+  assert.equal(result.businessHours, 'Lun-vie 9:00-18:00');
+  assert.equal((await validate({ name: 'Alice', email: 'alice@example.com', businessAddress: ' ' })).businessAddress, null);
 });
 test('rejects blank names, invalid emails, unsafe avatar URLs and privilege edits', async () => {
   const valid = { name: 'Alice', email: 'alice@example.com', avatar: null };
@@ -39,4 +42,82 @@ test('accepts uploaded avatar URLs on localhost and local IP addresses', async (
     const result = await validate({ name: 'Alice', email: 'alice@example.com', avatar });
     assert.equal(result.avatar, avatar);
   }
+});
+
+test('business address can only be set by business accounts', async () => {
+  const { ForbiddenException } = require('@nestjs/common');
+  let update;
+  const service = new UsersService({
+    user: {
+      findUnique: async () => ({ profileType: 'business' }),
+      update: async args => { update = args; return { id: 'alice' }; },
+    },
+  });
+  await service.updateProfile('alice', { name: 'Alice', email: 'alice@example.com', businessAddress: 'Av. Central 123', businessHours: 'Lun-vie 9:00-18:00' });
+  assert.equal(update.data.businessAddress, 'Av. Central 123');
+  assert.equal(update.data.businessLatitude, undefined);
+  assert.equal(update.data.businessHours, 'Lun-vie 9:00-18:00');
+  assert.equal(update.select.businessAddress, true);
+  assert.equal(update.select.businessHours, true);
+
+  const personal = new UsersService({
+    user: { findUnique: async () => ({ profileType: 'personal' }) },
+  });
+  await assert.rejects(
+    personal.updateProfile('alice', { name: 'Alice', email: 'alice@example.com', businessAddress: 'Av. Central 123' }),
+    ForbiddenException,
+  );
+});
+
+test('saves paired business map coordinates and rejects partial points', async () => {
+  let update;
+  const service = new UsersService({
+    user: {
+      findUnique: async () => ({
+        profileType: 'business', businessAddress: null, businessLatitude: null, businessLongitude: null,
+      }),
+      update: async args => { update = args; return { id: 'alice' }; },
+    },
+  });
+  await service.updateProfile('alice', {
+    name: 'Alice', email: 'alice@example.com', businessAddress: 'Av. Central 123',
+    businessLatitude: -12.1, businessLongitude: -77.1,
+  });
+  assert.equal(update.data.businessLatitude, -12.1);
+  assert.equal(update.data.businessLongitude, -77.1);
+  await assert.rejects(service.updateProfile('alice', {
+    name: 'Alice', email: 'alice@example.com', businessLatitude: -12.1,
+  }), /punto completo/);
+});
+
+test('business address cannot be removed while products offer local pickup', async () => {
+  const { BadRequestException } = require('@nestjs/common');
+  const service = new UsersService({
+    user: {
+      findUnique: async () => ({ profileType: 'business' }),
+    },
+    product: { count: async query => {
+      assert.deepEqual(query.where, { sellerId: 'alice', deliveryOptions: { hasSome: ['pickup', 'shipping'] } });
+      return 1;
+    } },
+  });
+  await assert.rejects(
+    service.updateProfile('alice', { name: 'Alice', email: 'alice@example.com', businessAddress: null }),
+    BadRequestException,
+  );
+});
+
+test('business hours cannot be removed while service listings exist', async () => {
+  const { BadRequestException } = require('@nestjs/common');
+  const service = new UsersService({
+    user: { findUnique: async () => ({ profileType: 'business' }) },
+    product: { count: async query => {
+      assert.deepEqual(query.where, { sellerId: 'alice', category: 'Servicios' });
+      return 1;
+    } },
+  });
+  await assert.rejects(
+    service.updateProfile('alice', { name: 'Alice', email: 'alice@example.com', businessHours: null }),
+    BadRequestException,
+  );
 });

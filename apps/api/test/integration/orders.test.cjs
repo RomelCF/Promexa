@@ -21,22 +21,54 @@ test('pedidos directos contra PostgreSQL real', { skip: !url }, async () => {
   try {
     delete process.env.PUBLIC_API_URL; delete process.env.API_PORT;
     const [store, ana, beto] = [await user('business'), await user('personal'), await user('personal')];
-    const product = await prisma.product.create({ data: { name: 'Polo', description: '', price: 19.9, category: 'Moda', district: 'Lima', store: store.name, sellerId: store.id } });
-    const orders = new OrdersService(prisma);
+    await prisma.user.update({ where: { id: store.id }, data: {
+      businessAddress: 'Av. Lima 123, Lima', businessLatitude: -12.1, businessLongitude: -77.1, businessHours: '09:00-18:00',
+    } });
+    const product = await prisma.product.create({ data: {
+      name: 'Polo', description: '', price: 19.9, category: 'Moda', district: 'Lima', store: store.name,
+      sellerId: store.id, deliveryOptions: ['pickup', 'shipping'], preparationTimeMinutes: 15,
+    } });
+    const routeEstimator = { estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }) };
+    const orders = new OrdersService(prisma, routeEstimator);
     const voucher = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}/${randomUUID()}.webp`;
+    const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
+    const shipping = {
+      deliveryMethod: 'shipping', deliveryAddress: 'Jr. Lima 456, Lima',
+      deliveryLatitude: -12.05, deliveryLongitude: -77.03,
+    };
 
     // beto pregunta primero por chat; ana pide la compra antes que él.
     await prisma.message.create({ data: { senderId: beto.id, recipientId: store.id, text: '¿Hay talla M?', productId: product.id, createdAt: new Date(Date.now() - 60000) } });
-    const first = await orders.create(ana.id, { productId: product.id, quantity: 3 });
-    const second = await orders.create(beto.id, { productId: product.id });
+    const first = await orders.create(ana.id, { productId: product.id, quantity: 3, ...shipping });
+    const second = await orders.create(beto.id, { productId: product.id, ...pickup });
     assert.equal(first.total, '59.70');
+    assert.equal(first.routeDistanceKm, 2.4);
+    assert.equal(first.routeDurationMinutes, 12);
+    assert.equal(first.preparationTimeMinutes, 15);
+    assert.equal(first.deliveryLatitude, -12.05);
+    assert.equal(first.deliveryLongitude, -77.03);
+    assert.equal(first.itemType, 'product');
+    assert.ok(new Date(first.estimatedDeliveryAt) > new Date(first.createdAt));
+    assert.equal(second.deliveryMethod, 'pickup');
+    assert.ok(second.pickupAt);
     assert.deepEqual((await orders.sales(store.id)).map(o => o.buyerId), [beto.id, ana.id]);
 
     // Dos solicitudes simultáneas del mismo comprador: solo queda un pedido activo.
     await orders.act(store.id, second.id, 'reject', { note: 'Sin talla' });
-    const racing = await Promise.allSettled([orders.create(beto.id, { productId: product.id }), orders.create(beto.id, { productId: product.id })]);
+    const racing = await Promise.allSettled([
+      orders.create(beto.id, { productId: product.id, ...pickup }),
+      orders.create(beto.id, { productId: product.id, ...pickup }),
+    ]);
     assert.equal(racing.filter(r => r.status === 'fulfilled').length, 1);
     assert.equal(await prisma.order.count({ where: { buyerId: beto.id, status: 'REQUESTED' } }), 1);
+
+    const service = await prisma.product.create({ data: {
+      name: 'Asesoría', description: '', price: 30, category: 'Servicios', district: 'Lima', store: store.name,
+      sellerId: store.id, deliveryOptions: ['pickup'],
+    } });
+    const serviceOrder = await orders.create(ana.id, { productId: service.id, quantity: 4, ...pickup });
+    assert.equal(serviceOrder.itemType, 'service');
+    assert.equal(serviceOrder.quantity, 4);
 
     await orders.act(store.id, first.id, 'accept', {});
     await orders.act(ana.id, first.id, 'pay', { paymentMethod: 'YAPE', paymentProof: voucher(ana.id) });

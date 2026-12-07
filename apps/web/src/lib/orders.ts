@@ -14,6 +14,16 @@ export interface Order {
   unitPrice: string;
   total: string;
   quantity: number;
+  itemType?: 'product' | 'service';
+  deliveryMethod?: 'pickup' | 'shipping';
+  pickupAt?: string | null;
+  deliveryAddress?: string | null;
+  deliveryLatitude?: number | null;
+  deliveryLongitude?: number | null;
+  preparationTimeMinutes?: number | null;
+  routeDistanceKm?: number | null;
+  routeDurationMinutes?: number | null;
+  estimatedDeliveryAt?: string | null;
   status: OrderStatus;
   buyerNote: string | null;
   sellerNote: string | null;
@@ -50,6 +60,9 @@ export async function ordersRequest<T = Order>(path: string, token: string | nul
     ...options, cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(Array.isArray(data.message) ? data.message.join('. ') : data.message || 'No se pudo completar la operacion');
+  if (!res.ok) {
+    const message = data.message ?? data.error;
+    throw new Error(Array.isArray(message) ? message.join('. ') : message || 'No se pudo completar la operación');
+  }
   return data;
 }

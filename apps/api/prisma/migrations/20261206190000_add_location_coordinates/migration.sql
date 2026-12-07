@@ -1,0 +1,7 @@
+ALTER TABLE "users"
+ADD COLUMN "businessLatitude" DOUBLE PRECISION,
+ADD COLUMN "businessLongitude" DOUBLE PRECISION;
+
+ALTER TABLE "orders"
+ADD COLUMN "deliveryLatitude" DOUBLE PRECISION,
+ADD COLUMN "deliveryLongitude" DOUBLE PRECISION;

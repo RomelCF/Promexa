@@ -7,7 +7,10 @@ import ProductMetrics from '@/components/marketplace/ProductMetrics';
 import ImagePicker from '@/components/profile/ImagePicker';
 import { uploadImage } from '@/lib/upload-image';
 import { useAuth } from '@/lib/auth-context';
-import { ordersRequest, purchasesLabel } from '@/lib/orders';
+import { Order, ordersRequest, purchasesLabel } from '@/lib/orders';
+import { reverseGeocodeLocation } from '@/lib/location';
+import LocationPicker from '@/components/location/LocationPicker';
+import { ReviewRatingPicker, ReviewStars } from '@/components/marketplace/ReviewStars';
 
 export interface Product {
   id: string;
@@ -16,6 +19,11 @@ export interface Product {
   price: number;
   category: string;
   district: string;
+  deliveryOptions: ('pickup' | 'shipping')[];
+  locationAddress?: string | null;
+  pickupAddress?: string | null;
+  serviceHours?: string | null;
+  preparationTimeMinutes?: number | null;
   store: string;
   sellerId?: string;
   isVerified: boolean;
@@ -26,6 +34,21 @@ export interface Product {
   purchases?: number;
 }
 
+type ProductReview = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+  userId?: string;
+  author?: { id: string; name: string; avatar?: string | null };
+};
+
+type ProductReviewsResponse = {
+  reviews: ProductReview[];
+  averageRating: number | null;
+  total: number;
+  currentReview: ProductReview | null;
+};
 
 const CATEGORIES = [
   'Todas',
@@ -39,15 +62,49 @@ const CATEGORIES = [
 
 const DISTRICTS = [
   'Todos los distritos',
-  'Miraflores',
-  'San Isidro',
-  'Surco',
-  'San Borja',
+  'Ancón',
+  'Ate',
   'Barranco',
-  'La Molina',
+  'Breña',
+  'Carabayllo',
+  'Chaclacayo',
+  'Chorrillos',
+  'Cieneguilla',
+  'Comas',
+  'El Agustino',
+  'Independencia',
   'Jesús María',
-  'San Miguel',
+  'La Molina',
+  'La Victoria',
+  'Lima',
+  'Lince',
+  'Los Olivos',
+  'Lurigancho',
+  'Lurín',
+  'Magdalena del Mar',
+  'Miraflores',
+  'Pachacámac',
+  'Pucusana',
   'Pueblo Libre',
+  'Puente Piedra',
+  'Punta Hermosa',
+  'Punta Negra',
+  'Rímac',
+  'San Bartolo',
+  'San Borja',
+  'San Isidro',
+  'San Juan de Lurigancho',
+  'San Juan de Miraflores',
+  'San Luis',
+  'San Martín de Porres',
+  'San Miguel',
+  'Santa Anita',
+  'Santa María del Mar',
+  'Santa Rosa',
+  'Santiago de Surco',
+  'Surquillo',
+  'Villa El Salvador',
+  'Villa María del Triunfo',
 ];
 
 function MarketplaceContent() {
@@ -102,6 +159,16 @@ function MarketplaceContent() {
   // Modales
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [orderCardOpen, setOrderCardOpen] = useState(false);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState('');
+  const [reviewsData, setReviewsData] = useState<ProductReviewsResponse | null>(null);
+  const [reviewFormOpen, setReviewFormOpen] = useState(false);
+  const [reviewRating, setReviewRating] = useState(0.5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSaving, setReviewSaving] = useState(false);
 
   // Formulario nuevo producto
   const [newProductName, setNewProductName] = useState('');
@@ -110,7 +177,10 @@ function MarketplaceContent() {
   const [newProductDistrict, setNewProductDistrict] = useState('Miraflores');
   const [newProductDescription, setNewProductDescription] = useState('');
   const [newProductPhone, setNewProductPhone] = useState('');
+  const [newDeliveryOptions, setNewDeliveryOptions] = useState<('pickup' | 'shipping')[]>([]);
+  const [newPreparationTimeMinutes, setNewPreparationTimeMinutes] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
+  const [removeExistingImage, setRemoveExistingImage] = useState(false);
   const uploadedPhoto = useRef<{ file: File; url: string } | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
 
@@ -118,7 +188,25 @@ function MarketplaceContent() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [orderQuantity, setOrderQuantity] = useState(1);
   const [orderNote, setOrderNote] = useState('');
+  const [orderDeliveryMethod, setOrderDeliveryMethod] = useState<'pickup' | 'shipping' | ''>('');
+  const [pickupDateTime, setPickupDateTime] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryLatitude, setDeliveryLatitude] = useState<number | null>(null);
+  const [deliveryLongitude, setDeliveryLongitude] = useState<number | null>(null);
+  const [deliveryLocationLoading, setDeliveryLocationLoading] = useState(false);
+  const [deliveryLocationMessage, setDeliveryLocationMessage] = useState('');
+  const deliveryLookupId = useRef(0);
+  const [orderError, setOrderError] = useState('');
+  const [orderConfirmation, setOrderConfirmation] = useState<Order | null>(null);
   const [ordering, setOrdering] = useState(false);
+  const selectedOrderDeliveryMethod = selectedProduct?.deliveryOptions.length === 1
+    ? selectedProduct.deliveryOptions[0]
+    : orderDeliveryMethod;
+  useEffect(() => {
+    if (!orderConfirmation) return;
+    const timeout = window.setTimeout(() => setOrderConfirmation(null), 7000);
+    return () => window.clearTimeout(timeout);
+  }, [orderConfirmation]);
   const requestProducts = async (path = '', options: RequestInit = {}) => {
     const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
     const res = await fetch(`${base}/marketplace/products${path}`, {
@@ -150,6 +238,79 @@ function MarketplaceContent() {
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const fetchProductReviews = (productId: string) =>
+    requestProducts(`/${encodeURIComponent(productId)}/reviews`) as Promise<ProductReviewsResponse>;
+
+  const openProductReviews = async (productId: string, startWriting = false) => {
+    setReviewsOpen(true);
+    setReviewsData(null);
+    setReviewsError('');
+    setReviewsLoading(true);
+    setReviewFormOpen(startWriting);
+    try {
+      const data = await fetchProductReviews(productId);
+      setReviewsData(data);
+      if (startWriting) {
+        setReviewRating(data.currentReview?.rating ?? 0.5);
+        setReviewComment(data.currentReview?.comment ?? '');
+      }
+    } catch (error) {
+      setReviewsError(error instanceof Error ? error.message : 'No se pudieron cargar las reseñas');
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  const beginReview = () => {
+    setReviewRating(reviewsData?.currentReview?.rating ?? 0.5);
+    setReviewComment(reviewsData?.currentReview?.comment ?? '');
+    setReviewFormOpen(true);
+    setReviewsError('');
+  };
+
+  const handleSaveReview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedProduct || reviewSaving) return;
+    const existing = reviewsData?.currentReview;
+    setReviewSaving(true);
+    setReviewsError('');
+    try {
+      await requestProducts(`/${encodeURIComponent(selectedProduct.id)}/reviews${existing ? '/me' : ''}`, {
+        method: existing ? 'PATCH' : 'POST',
+        body: JSON.stringify({ rating: reviewRating, comment: reviewComment.trim() }),
+      });
+      setReviewFormOpen(false);
+      showToast(existing ? 'Reseña actualizada' : 'Reseña publicada');
+      try {
+        setReviewsData(await fetchProductReviews(selectedProduct.id));
+      } catch {
+        setReviewsError('La reseña se guardó, pero no se pudo actualizar la lista. Vuelve a abrir las reseñas.');
+      }
+    } catch (error) {
+      setReviewsError(error instanceof Error ? error.message : 'No se pudo guardar la reseña');
+    } finally {
+      setReviewSaving(false);
+    }
+  };
+
+  const handleDeleteReview = async () => {
+    if (!selectedProduct || !reviewsData?.currentReview) return;
+    if (!confirm('¿Eliminar tu reseña de este producto?')) return;
+    setReviewsError('');
+    try {
+      await requestProducts(`/${encodeURIComponent(selectedProduct.id)}/reviews/me`, { method: 'DELETE' });
+      setReviewFormOpen(false);
+      showToast('Reseña eliminada');
+      try {
+        setReviewsData(await fetchProductReviews(selectedProduct.id));
+      } catch {
+        setReviewsError('La reseña se eliminó, pero no se pudo actualizar la lista. Vuelve a abrir las reseñas.');
+      }
+    } catch (error) {
+      setReviewsError(error instanceof Error ? error.message : 'No se pudo eliminar la reseña');
+    }
   };
 
   // Products always come from PostgreSQL, never from the old demo cache.
@@ -219,29 +380,112 @@ function MarketplaceContent() {
       setSelectedProduct(updated); showToast('Estado actualizado');
     } catch (error) { showToast(error instanceof Error ? error.message : 'No se pudo actualizar'); }
   };
-  useEffect(() => { setOrderQuantity(1); setOrderNote(''); }, [selectedProduct?.id]);
+  useEffect(() => {
+    setOrderCardOpen(false);
+    setOrderQuantity(1);
+    setOrderNote('');
+    setOrderDeliveryMethod('');
+    setPickupDateTime('');
+    setDeliveryAddress('');
+    setDeliveryLatitude(null);
+    setDeliveryLongitude(null);
+    setDeliveryLocationLoading(false);
+    setDeliveryLocationMessage('');
+    deliveryLookupId.current += 1;
+    setOrderError('');
+  }, [selectedProduct?.id]);
+
+  const handleDeliveryPointSelect = async (latitude: number, longitude: number) => {
+    const lookupId = ++deliveryLookupId.current;
+    setDeliveryLatitude(latitude);
+    setDeliveryLongitude(longitude);
+    setDeliveryAddress(`Punto en el mapa (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`);
+    setDeliveryLocationLoading(true);
+    setDeliveryLocationMessage('');
+    setOrderError('');
+    try {
+      const address = await reverseGeocodeLocation(token, { latitude, longitude });
+      if (lookupId !== deliveryLookupId.current) return;
+      if (address) setDeliveryAddress(address);
+      else setDeliveryLocationMessage('No se pudo identificar la dirección; se usará el punto marcado en el mapa.');
+    } catch {
+      if (lookupId === deliveryLookupId.current) {
+        setDeliveryLocationMessage('No se pudo identificar el nombre de la dirección; se usará el punto marcado en el mapa.');
+      }
+    } finally {
+      if (lookupId === deliveryLookupId.current) setDeliveryLocationLoading(false);
+    }
+  };
 
   const handleRequestPurchase = async () => {
     if (!selectedProduct || ordering) return;
+    if (!selectedOrderDeliveryMethod) {
+      setOrderError('Selecciona una modalidad de entrega');
+      return;
+    }
+    if (selectedOrderDeliveryMethod === 'pickup' && !pickupDateTime) {
+      setOrderError('Selecciona la fecha y hora de recojo');
+      return;
+    }
+    if (selectedOrderDeliveryMethod === 'shipping' && (deliveryLatitude == null || deliveryLongitude == null)) {
+      setOrderError('Selecciona el punto de entrega en el mapa');
+      return;
+    }
+    setOrderError('');
     setOrdering(true);
     try {
-      await ordersRequest('', token, { method: 'POST', body: JSON.stringify({
-        productId: selectedProduct.id, quantity: orderQuantity, note: orderNote.trim() || undefined }) });
+      const order = await ordersRequest<Order>('', token, { method: 'POST', body: JSON.stringify({
+        productId: selectedProduct.id,
+        quantity: orderQuantity,
+        deliveryMethod: selectedOrderDeliveryMethod,
+        ...(selectedOrderDeliveryMethod === 'pickup'
+          ? { pickupAt: new Date(pickupDateTime).toISOString() }
+          : { deliveryAddress, deliveryLatitude, deliveryLongitude }),
+        note: orderNote.trim() || undefined,
+      }) });
+      setSelectedProduct(null);
+      setOrderCardOpen(false);
+      setOrderConfirmation(order);
       setOrderQuantity(1); setOrderNote('');
-      showToast('Solicitud enviada al vendedor. Sigue tu compra en Pedidos');
+      setOrderDeliveryMethod(''); setPickupDateTime(''); setDeliveryAddress('');
+      setDeliveryLatitude(null); setDeliveryLongitude(null); setDeliveryLocationMessage('');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'No se pudo enviar la solicitud');
+      setOrderError(e instanceof Error ? e.message : 'No se pudo enviar la solicitud');
     } finally { setOrdering(false); }
   };
 
   const handleDeleteProduct = async (productId: string) => {
     if (!canSell) return;
-    if (!confirm('Eliminar este producto del marketplace?')) return;
+    if (!confirm('¿Eliminar este producto o servicio del catálogo? Esta acción no se puede deshacer.')) return;
     try {
       await requestProducts(`/${productId}`, { method: 'DELETE' });
       setProducts(previous => previous.filter(item => item.id !== productId));
-      setSelectedProduct(null); showToast('Producto eliminado');
+      setSelectedProduct(null); setReviewsOpen(false); showToast('Producto eliminado');
     } catch (error) { showToast(error instanceof Error ? error.message : 'No se pudo eliminar'); }
+  };
+  const resetProductForm = () => {
+    setNewProductName(''); setNewProductPrice(''); setNewProductCategory('Tecnología');
+    setNewProductDistrict('Miraflores'); setNewProductDescription(''); setNewProductPhone('');
+    setNewDeliveryOptions([]); setNewPreparationTimeMinutes('');
+    setPhoto(null); setRemoveExistingImage(false); uploadedPhoto.current = null; setPublishError('');
+  };
+  const openPublishModal = () => {
+    resetProductForm(); setEditingProduct(null); setIsPublishModalOpen(true);
+  };
+  const openEditProductModal = (product: Product) => {
+    if (!canSell || product.sellerId !== user?.id) return;
+    setEditingProduct(product); setNewProductName(product.name); setNewProductPrice(String(product.price));
+    setNewProductCategory(product.category); setNewProductDistrict(product.district);
+    setNewProductDescription(product.description); setNewProductPhone(product.contactPhone || '');
+    setNewDeliveryOptions(product.deliveryOptions);
+    setNewPreparationTimeMinutes(product.preparationTimeMinutes == null ? '' : String(product.preparationTimeMinutes));
+    setPhoto(null); setRemoveExistingImage(false); uploadedPhoto.current = null; setPublishError('');
+    setSelectedProduct(null); setIsPublishModalOpen(true);
+  };
+  const closeProductForm = () => {
+    if (isPublishing) return;
+    if (editingProduct) setSelectedProduct(editingProduct);
+    setIsPublishModalOpen(false); setEditingProduct(null); resetProductForm();
   };
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault(); if (!canSell || isPublishing) return;
@@ -249,26 +493,55 @@ function MarketplaceContent() {
     if (!newProductName.trim() || !Number.isFinite(price) || price <= 0) {
       setPublishError('Escribe un nombre y un precio valido mayor a cero'); return;
     }
+    if (!newDeliveryOptions.length) {
+      setPublishError('Selecciona al menos una modalidad de entrega'); return;
+    }
+    if (newProductCategory === 'Servicios' && !user?.businessHours?.trim()) {
+      setPublishError('Configura el horario de atención en tu perfil para publicar servicios'); return;
+    }
+    if (!user?.businessAddress?.trim()) {
+      setPublishError('Indica el nombre de la dirección del negocio en tu perfil'); return;
+    }
+    if (user.businessLatitude == null || user.businessLongitude == null) {
+      setPublishError('Selecciona la ubicación del negocio en el mapa de tu perfil'); return;
+    }
+    const prepMinutes = newPreparationTimeMinutes.trim() ? Number(newPreparationTimeMinutes) : null;
+    if (prepMinutes !== null && (!Number.isInteger(prepMinutes) || prepMinutes < 0 || prepMinutes > 10080)) {
+      setPublishError('El tiempo de preparación debe ser un número entero entre 0 y 10080 minutos'); return;
+    }
     setIsPublishing(true); setPublishError('');
     try {
-      let image: string | undefined;
+      let image: string | null | undefined;
       if (photo) {
         if (uploadedPhoto.current?.file !== photo) uploadedPhoto.current = { file: photo, url: await uploadImage(photo, 'post', token) };
         image = uploadedPhoto.current.url;
+      } else if (removeExistingImage) {
+        image = null;
       }
-      const product = await requestProducts('', {
-        method: 'POST', body: JSON.stringify({
+      const target = editingProduct;
+      const product = await requestProducts(target ? `/${encodeURIComponent(target.id)}` : '', {
+        method: target ? 'PATCH' : 'POST', body: JSON.stringify({
           name: newProductName.trim(), description: newProductDescription.trim(), price,
           category: newProductCategory, district: newProductDistrict,
-          contactPhone: newProductPhone.trim() || undefined, image,
+          deliveryOptions: newDeliveryOptions,
+          preparationTimeMinutes: prepMinutes,
+          contactPhone: target ? newProductPhone.trim() : newProductPhone.trim() || undefined,
+          ...(image !== undefined ? { image } : {}),
         })
       });
-      setProducts(previous => [product, ...previous]);
-      setIsPublishModalOpen(false); setNewProductName(''); setNewProductPrice('');
-      setNewProductDescription(''); setNewProductPhone(''); setPhoto(null); uploadedPhoto.current = null;
-      showToast('Tu producto fue publicado');
-    } catch (error) { setPublishError(error instanceof Error ? error.message : 'No se pudo publicar'); }
+      setProducts(previous => target
+        ? previous.map(item => item.id === product.id ? product : item)
+        : [product, ...previous]);
+      setSelectedProduct(target ? product : null);
+      setIsPublishModalOpen(false); setEditingProduct(null); resetProductForm();
+      showToast(target ? 'Producto actualizado' : 'Tu producto fue publicado');
+    } catch (error) { setPublishError(error instanceof Error ? error.message : editingProduct ? 'No se pudo actualizar el producto' : 'No se pudo publicar'); }
     finally { setIsPublishing(false); }
+  };
+  const toggleDeliveryOption = (option: 'pickup' | 'shipping') => {
+    setNewDeliveryOptions(previous => previous.includes(option)
+      ? previous.filter(value => value !== option)
+      : [...previous, option]);
   };
 
   // Limpiar todos los filtros
@@ -499,7 +772,7 @@ function MarketplaceContent() {
           {canSell && (<button
             className="w-full sm:w-auto h-11 px-5 rounded-lg bg-[#F28C28] hover:bg-[#e07b1b] text-on-primary font-body-md-medium text-body-md-medium flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 shrink-0 font-semibold cursor-pointer"
             type="button"
-            onClick={() => setIsPublishModalOpen(true)}
+            onClick={openPublishModal}
           >
             <span className="material-symbols-outlined text-[20px] font-bold">add</span>
             <span>Publicar producto</span>
@@ -513,7 +786,7 @@ function MarketplaceContent() {
       </div>}
 
       {canSell && token && <ProductMetrics key={user?.id} token={token}
-        refreshKey={products.filter(product => product.sellerId === user?.id).map(product => `${product.id}:${product.status}`).join('|')} />}
+        refreshKey={products.filter(product => product.sellerId === user?.id).map(product => `${product.id}:${product.status}:${product.name}`).join('|')} />}
 
       {/* Layout Principal: Sidebar de Filtros + Catálogo */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
@@ -782,7 +1055,7 @@ function MarketplaceContent() {
                 {canSell && onlyMyProducts && myProductsCount === 0 ? (
                   <button
                     type="button"
-                    onClick={() => setIsPublishModalOpen(true)}
+                    onClick={openPublishModal}
                     className="px-4 py-2 rounded-lg bg-[#F28C28] hover:bg-[#e07b1b] text-on-primary font-body-md-medium text-body-md-medium shadow-sm transition-all font-semibold cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <span className="material-symbols-outlined text-[18px]">add</span>
@@ -878,12 +1151,25 @@ function MarketplaceContent() {
                       <p className="font-caption text-caption text-on-surface-variant line-clamp-2 mt-1">
                         {product.description}
                       </p>
+                      {product.locationAddress && (
+                        <p className="mt-1 flex items-start gap-1 text-[11px] leading-4 text-on-surface-variant line-clamp-2">
+                          <span className="material-symbols-outlined text-[14px] shrink-0">location_on</span>
+                          <span>{product.locationAddress}</span>
+                        </p>
+                      )}
                       {(product.purchases ?? 0) > 0 && (
                         <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full bg-green-50 text-green-700 text-[11px] font-semibold">
                           <span className="material-symbols-outlined text-[13px]">shopping_bag</span>
                           {purchasesLabel(product.purchases)}
                         </span>
                       )}
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {product.deliveryOptions.map(option => (
+                          <span key={option} className="px-2 py-0.5 rounded-full bg-surface-container-low text-outline text-[11px] font-medium">
+                            {option === 'pickup' ? 'Recojo en local' : 'Envío'}
+                          </span>
+                        ))}
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-2 border-t border-surface-container">
@@ -932,17 +1218,18 @@ function MarketplaceContent() {
                 </div>
                 <div>
                   <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold text-[18px]">
-                    Publicar producto en el Marketplace
+                    {editingProduct ? 'Editar producto' : 'Publicar producto en el Marketplace'}
                   </h3>
                   <p className="font-caption text-caption text-outline">
-                    Llega a miles de compradores y vecinos en Lima
+                    {editingProduct ? 'Actualiza la información de tu producto cuando lo necesites' : 'Llega a miles de compradores y vecinos en Lima'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsPublishModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-outline transition-colors cursor-pointer"
+                onClick={closeProductForm}
+                disabled={isPublishing}
+                className="w-8 h-8 rounded-full hover:bg-surface-container disabled:opacity-50 flex items-center justify-center text-outline transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
@@ -1023,6 +1310,69 @@ function MarketplaceContent() {
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <label htmlFor="preparation-time" className="font-body-md-medium text-body-md-medium text-on-surface font-semibold block">
+                  Tiempo de preparación (minutos, opcional)
+                </label>
+                <input
+                  id="preparation-time"
+                  type="number"
+                  min={0}
+                  max={10080}
+                  step={1}
+                  value={newPreparationTimeMinutes}
+                  onChange={(event) => setNewPreparationTimeMinutes(event.target.value)}
+                  placeholder="Ej. 30"
+                  className="w-full sm:w-64 h-11 px-3.5 bg-surface-container-low rounded-lg border border-outline-variant/50 focus:outline-none focus:bg-surface-container-lowest focus:border-primary font-body-md text-on-surface"
+                />
+                <p className="text-xs text-outline">Se suma al tiempo de ruta para estimar la entrega.</p>
+              </div>
+
+              {/* Modalidades de entrega */}
+              <fieldset className="space-y-2">
+                <legend className="font-body-md-medium text-body-md-medium text-on-surface font-semibold">
+                  Modalidades de entrega *
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {([
+                    { value: 'pickup', label: 'Recojo en local', icon: 'storefront' },
+                    { value: 'shipping', label: 'Envío', icon: 'local_shipping' },
+                  ] as const).map(option => {
+                    const checked = newDeliveryOptions.includes(option.value);
+                    const hasBusinessLocation = Boolean(user?.businessAddress?.trim())
+                      && user?.businessLatitude != null && user.businessLongitude != null;
+                    const disabled = !hasBusinessLocation && !checked;
+                    return (
+                      <label key={option.value} className={`flex items-center gap-3 p-3 rounded-lg border border-outline-variant/50 ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-surface-container-low'}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={disabled}
+                          onChange={() => toggleDeliveryOption(option.value)}
+                          className="h-4 w-4 accent-primary"
+                        />
+                        <span className="material-symbols-outlined text-outline">{option.icon}</span>
+                        <span className="font-body-md text-on-surface">{option.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {(!user?.businessAddress?.trim() || user.businessLatitude == null || user.businessLongitude == null) && (
+                  <p className="text-xs text-outline">
+                    Configura el nombre de la dirección y selecciona su punto en el mapa desde{' '}
+                    <Link href="/perfil" className="text-primary underline">tu perfil</Link> para ofrecer entregas.
+                    El nombre aparecerá en el catálogo.
+                  </p>
+                )}
+              </fieldset>
+
+              {newProductCategory === 'Servicios' && !user?.businessHours?.trim() && (
+                <p className="text-xs text-amber-700">
+                  Para publicar servicios, primero registra el horario de atención en{' '}
+                  <Link href="/perfil" className="underline">tu perfil</Link>.
+                </p>
+              )}
+
               {/* Descripción */}
               <div className="space-y-1.5">
                 <label className="font-body-md-medium text-body-md-medium text-on-surface font-semibold block">
@@ -1052,16 +1402,24 @@ function MarketplaceContent() {
               </div>
 
               {/* Selección de Foto */}
-              <ImagePicker label="Foto del producto" file={photo} maxMB={10} disabled={isPublishing}
-                onChange={setPhoto} onRemove={() => { setPhoto(null); uploadedPhoto.current = null; }} />
+              <ImagePicker label="Foto del producto" file={photo}
+                src={editingProduct?.image && !removeExistingImage ? editingProduct.image : undefined}
+                maxMB={10} disabled={isPublishing}
+                onChange={setPhoto}
+                onRemove={() => {
+                  const removingNewPhoto = Boolean(photo);
+                  setPhoto(null); uploadedPhoto.current = null;
+                  if (!removingNewPhoto && editingProduct?.image) setRemoveExistingImage(true);
+                }} />
               {publishError && <p role="alert" className="text-red-700 text-sm">{publishError}</p>}
 
               {/* Botones de acción */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-surface-container">
                 <button
                   type="button"
-                  onClick={() => setIsPublishModalOpen(false)}
-                  className="h-11 px-5 rounded-lg border border-surface-container text-on-surface-variant hover:bg-surface-container font-body-md-medium text-body-md-medium transition-colors cursor-pointer"
+                  onClick={closeProductForm}
+                  disabled={isPublishing}
+                  className="h-11 px-5 rounded-lg border border-surface-container text-on-surface-variant hover:bg-surface-container disabled:opacity-50 font-body-md-medium text-body-md-medium transition-colors cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -1071,7 +1429,7 @@ function MarketplaceContent() {
                   className="h-11 px-6 rounded-lg bg-[#F28C28] hover:bg-[#e07b1b] text-on-primary font-body-md-medium text-body-md-medium shadow-md transition-all active:scale-95 font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[20px]">publish</span>
-                  <span>{isPublishing ? 'Publicando...' : 'Publicar producto'}</span>
+                  <span>{isPublishing ? (editingProduct ? 'Guardando...' : 'Publicando...') : (editingProduct ? 'Guardar cambios' : 'Publicar producto')}</span>
                 </button>
               </div>
             </form>
@@ -1160,6 +1518,25 @@ function MarketplaceContent() {
                     } catch { showToast('No se pudo copiar el enlace'); }
                   }}>Compartir producto</button>
 
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openProductReviews(selectedProduct.id)}
+                    className="h-10 px-4 rounded-lg border border-surface-container bg-surface-container-low hover:bg-surface-container text-on-surface font-medium text-sm cursor-pointer"
+                  >
+                    Ver reseñas
+                  </button>
+                  {canBuy && (
+                    <button
+                      type="button"
+                      onClick={() => openProductReviews(selectedProduct.id, true)}
+                      className="h-10 px-4 rounded-lg bg-primary/10 hover:bg-primary/15 text-primary font-medium text-sm cursor-pointer"
+                    >
+                      Dejar reseña
+                    </button>
+                  )}
+                </div>
+
                 {/* Info Vendedor */}
                 <div className="p-3.5 rounded-xl border border-surface-container flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -1179,6 +1556,34 @@ function MarketplaceContent() {
                   </div>
                 </div>
 
+                <div className="p-3.5 rounded-xl border border-surface-container space-y-2">
+                  <h4 className="font-body-md-medium text-body-md-medium text-on-surface font-semibold">
+                    Modalidades de entrega
+                  </h4>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedProduct.deliveryOptions.map(option => (
+                      <span key={option} className="px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant text-xs font-medium">
+                        {option === 'pickup' ? 'Recojo en local' : 'Envío'}
+                      </span>
+                    ))}
+                  </div>
+                  {selectedProduct.locationAddress && (
+                    <p className="text-sm text-on-surface-variant">
+                      <span className="font-semibold text-on-surface">Ubicación del negocio:</span> {selectedProduct.locationAddress}
+                    </p>
+                  )}
+                  {selectedProduct.category === 'Servicios' && selectedProduct.serviceHours && (
+                    <p className="text-sm text-on-surface-variant">
+                      <span className="font-semibold text-on-surface">Horario de atención:</span> {selectedProduct.serviceHours}
+                    </p>
+                  )}
+                  {selectedProduct.preparationTimeMinutes != null && selectedProduct.preparationTimeMinutes > 0 && (
+                    <p className="text-sm text-on-surface-variant">
+                      <span className="font-semibold text-on-surface">Preparación:</span> {selectedProduct.preparationTimeMinutes} min
+                    </p>
+                  )}
+                </div>
+
                 {/* Descripción */}
                 <div className="space-y-1.5">
                   <h4 className="font-body-md-medium text-body-md-medium text-on-surface font-semibold">
@@ -1192,29 +1597,14 @@ function MarketplaceContent() {
                 {/* Botones de acción y coordinación */}
                 <div className="pt-3 space-y-2.5">
                   {canBuy && selectedProduct.sellerId !== user?.id && (selectedProduct.status === 'Disponible' ? (
-                    <div className="p-3.5 rounded-xl border border-primary/30 bg-primary/5 space-y-2.5">
-                      <div className="flex items-center gap-3">
-                        <label htmlFor="order-quantity" className="text-sm font-semibold text-on-surface">Cantidad</label>
-                        <input id="order-quantity" type="number" min={1} max={99} value={orderQuantity}
-                          onChange={(e) => setOrderQuantity(Math.min(99, Math.max(1, Number(e.target.value) || 1)))}
-                          className="w-20 h-9 px-2 rounded-lg border border-surface-container bg-surface-container-lowest text-on-surface" />
-                        <span className="ml-auto text-sm text-on-surface-variant">
-                          Total: <strong className="text-on-surface">S/ {(selectedProduct.price * orderQuantity).toFixed(2)}</strong>
-                        </span>
-                      </div>
-                      <label htmlFor="order-note" className="sr-only">Mensaje para el vendedor</label>
-                      <input id="order-note" type="text" maxLength={500} value={orderNote} onChange={(e) => setOrderNote(e.target.value)}
-                        placeholder="Mensaje para el vendedor (talla, color, entrega...)"
-                        className="w-full h-9 px-3 rounded-lg border border-surface-container bg-surface-container-lowest text-on-surface text-sm" />
-                      <button type="button" onClick={handleRequestPurchase} disabled={ordering}
-                        className="w-full h-11 rounded-xl bg-primary hover:opacity-90 disabled:opacity-60 text-on-primary font-semibold flex items-center justify-center gap-2 transition-all active:scale-95">
-                        <span className="material-symbols-outlined text-[20px]">shopping_cart_checkout</span>
-                        <span>{ordering ? 'Enviando...' : 'Solicitar compra'}</span>
-                      </button>
-                      <p className="text-xs text-outline">
-                        El vendedor revisa las solicitudes en orden de llegada. Si te acepta, pagas por Yape, Plin o transferencia y subes tu voucher en <Link href="/pedidos" className="text-primary font-semibold hover:underline">Pedidos</Link>.
-                      </p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setOrderError(''); setOrderCardOpen(true); }}
+                      className="w-full h-12 rounded-xl bg-primary hover:opacity-90 text-on-primary font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">shopping_cart_checkout</span>
+                      <span>Solicitar compra</span>
+                    </button>
                   ) : (
                     <p role="status" className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">
                       El vendedor pausó este producto por ahora. Puedes escribirle para consultar cuándo vuelve a estar disponible.
@@ -1230,6 +1620,14 @@ function MarketplaceContent() {
 
                   {/* Acciones de gestión para el vendedor */}
                   <div className="flex items-center gap-2">
+                    {canSell && selectedProduct.sellerId === user?.id && (<button
+                      type="button"
+                      onClick={() => openEditProductModal(selectedProduct)}
+                      className="flex-1 h-10 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md font-medium transition-colors flex items-center justify-center gap-1.5 border border-surface-container cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">edit</span>
+                      <span>Editar</span>
+                    </button>)}
                     {canSell && selectedProduct.sellerId === user?.id && (<button
                       type="button"
                       onClick={() => handleToggleProductStatus(selectedProduct.id)}
@@ -1266,16 +1664,338 @@ function MarketplaceContent() {
                     {canSell && selectedProduct.sellerId === user?.id && (<button
                       type="button"
                       onClick={() => handleDeleteProduct(selectedProduct.id)}
-                      className="h-10 px-3 rounded-lg border border-surface-container text-outline hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center cursor-pointer"
-                      title="Eliminar producto"
+                      className="h-10 px-3 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      aria-label="Eliminar producto o servicio del catálogo"
                     >
                       <span className="material-symbols-outlined text-[18px]">delete</span>
+                      <span className="text-sm font-medium">Eliminar</span>
                     </button>)}
                   </div>
                 </div>
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {orderCardOpen && selectedProduct && canBuy && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => { if (!ordering) setOrderCardOpen(false); }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="order-request-title"
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-surface-container bg-surface-container-lowest p-6 shadow-2xl space-y-5"
+            onClick={event => event.stopPropagation()}
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-primary">Solicitud de compra</p>
+                <h2 id="order-request-title" className="text-xl font-bold text-on-surface">Detalles de tu pedido</h2>
+                <p className="mt-1 text-sm text-on-surface-variant">{selectedProduct.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrderCardOpen(false)}
+                disabled={ordering}
+                aria-label="Cerrar solicitud de compra"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-outline hover:bg-surface-container disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </header>
+
+            <div className="flex items-center justify-between rounded-xl bg-surface-container-low p-3 text-sm">
+              <span className="text-on-surface-variant">Precio unitario</span>
+              <strong className="text-on-surface">S/ {selectedProduct.price.toFixed(2)}</strong>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <label htmlFor="order-quantity" className="text-sm font-semibold text-on-surface">
+                  {selectedProduct.category === 'Servicios' ? 'Personas' : 'Unidades'}
+                </label>
+                <input
+                  id="order-quantity"
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={orderQuantity}
+                  onChange={event => setOrderQuantity(Math.min(99, Math.max(1, Number(event.target.value) || 1)))}
+                  className="h-10 w-24 rounded-lg border border-surface-container bg-surface-container-lowest px-3 text-on-surface"
+                />
+                <span className="ml-auto text-sm text-on-surface-variant">
+                  Total: <strong className="text-on-surface">S/ {(selectedProduct.price * orderQuantity).toFixed(2)}</strong>
+                </span>
+              </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold text-on-surface">Modalidad de entrega</legend>
+                {selectedProduct.deliveryOptions.length > 1 ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {selectedProduct.deliveryOptions.map(method => (
+                      <label key={method} className={`flex items-start gap-2 rounded-lg border p-3 cursor-pointer ${
+                        orderDeliveryMethod === method ? 'border-primary bg-primary/5' : 'border-surface-container bg-surface-container-lowest'
+                      }`}>
+                        <input
+                          type="radio"
+                          name="order-delivery-method"
+                          value={method}
+                          checked={orderDeliveryMethod === method}
+                          onChange={() => { setOrderDeliveryMethod(method); setOrderError(''); }}
+                          className="mt-0.5 accent-primary"
+                        />
+                        <span className="text-sm text-on-surface">{method === 'pickup' ? 'Recojo en local' : 'Envío a domicilio'}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-on-surface-variant">
+                    {selectedOrderDeliveryMethod === 'pickup' ? 'Recojo en local' : 'Envío a domicilio'}
+                  </p>
+                )}
+              </fieldset>
+
+              {selectedOrderDeliveryMethod === 'pickup' && (
+                <div className="space-y-1">
+                  <label htmlFor="pickup-date-time" className="text-sm font-semibold text-on-surface">Fecha y hora de recojo</label>
+                  <input
+                    id="pickup-date-time"
+                    type="datetime-local"
+                    min={new Date(Date.now() + 60000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+                    value={pickupDateTime}
+                    onChange={event => { setPickupDateTime(event.target.value); setOrderError(''); }}
+                    className="h-10 w-full rounded-lg border border-surface-container bg-surface-container-lowest px-3 text-sm text-on-surface"
+                  />
+                  <p className="text-xs text-outline">El vendedor confirmará el horario solicitado.</p>
+                </div>
+              )}
+
+              {selectedOrderDeliveryMethod === 'shipping' && (
+                <div className="space-y-1">
+                  <label className="text-sm font-semibold text-on-surface">Punto de entrega</label>
+                  <LocationPicker
+                    latitude={deliveryLatitude}
+                    longitude={deliveryLongitude}
+                    onSelect={handleDeliveryPointSelect}
+                  />
+                  {deliveryAddress && (
+                    <p className="text-xs text-on-surface-variant">
+                      <span className="font-semibold">Dirección detectada:</span> {deliveryAddress}
+                    </p>
+                  )}
+                  {deliveryLocationLoading && <p className="text-xs text-outline">Buscando el nombre de la dirección...</p>}
+                  {deliveryLocationMessage && <p className="text-xs text-amber-700">{deliveryLocationMessage}</p>}
+                  <p className="text-xs text-outline">
+                    Calcularemos la ruta desde el punto seleccionado y sumaremos el tiempo de preparación{selectedProduct.preparationTimeMinutes ? ` (${selectedProduct.preparationTimeMinutes} min)` : ''}.
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label htmlFor="order-note" className="text-sm font-semibold text-on-surface">Mensaje para el vendedor (opcional)</label>
+                <input
+                  id="order-note"
+                  type="text"
+                  maxLength={500}
+                  value={orderNote}
+                  onChange={event => setOrderNote(event.target.value)}
+                  placeholder="Talla, color u otro detalle del pedido"
+                  className="h-10 w-full rounded-lg border border-surface-container bg-surface-container-lowest px-3 text-sm text-on-surface"
+                />
+              </div>
+            </div>
+
+            {orderError && <p role="alert" className="text-sm text-red-700">{orderError}</p>}
+            <p className="text-xs text-outline">
+              El vendedor revisará tu solicitud. Si la acepta, podrás pagar por Yape, Plin o transferencia y subir tu voucher en <Link href="/pedidos" className="font-semibold text-primary hover:underline">Pedidos</Link>.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOrderCardOpen(false)}
+                disabled={ordering}
+                className="h-11 rounded-lg border border-surface-container px-4 font-medium text-on-surface disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestPurchase}
+                disabled={ordering}
+                className="flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-5 font-semibold text-on-primary hover:opacity-90 disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[20px]">shopping_cart_checkout</span>
+                <span>{ordering ? 'Enviando...' : 'Enviar solicitud'}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {reviewsOpen && selectedProduct && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setReviewsOpen(false)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="product-reviews-title"
+            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl bg-surface-container-lowest p-6 shadow-2xl space-y-5"
+            onClick={event => event.stopPropagation()}
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="product-reviews-title" className="text-xl font-bold text-on-surface">Reseñas de {selectedProduct.name}</h2>
+                {reviewsData && (
+                  <div className="mt-1 flex items-center gap-2 text-sm text-on-surface-variant">
+                    {reviewsData.averageRating != null && (
+                      <>
+                        <ReviewStars rating={reviewsData.averageRating} />
+                        <span className="font-semibold">{reviewsData.averageRating.toFixed(1)} / 5</span>
+                      </>
+                    )}
+                    <span>{reviewsData.total} {reviewsData.total === 1 ? 'reseña' : 'reseñas'}</span>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewsOpen(false)}
+                aria-label="Cerrar reseñas"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-outline hover:bg-surface-container"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </header>
+
+            {reviewsLoading && <p role="status" className="text-sm text-on-surface-variant">Cargando reseñas...</p>}
+            {reviewsError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{reviewsError}</p>}
+            {!reviewsLoading && reviewsData && (
+              <>
+                {reviewsData.reviews.length ? (
+                  <div className="space-y-3">
+                    {reviewsData.reviews.map(review => (
+                      <article key={review.id} className="rounded-xl border border-surface-container p-4 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-on-surface">{review.author?.name || 'Usuario'}</p>
+                            <ReviewStars rating={review.rating} />
+                          </div>
+                          <time className="text-xs text-outline" dateTime={review.createdAt}>
+                            {new Date(review.createdAt).toLocaleDateString('es-PE')}
+                          </time>
+                        </div>
+                        {review.comment && <p className="whitespace-pre-wrap text-sm text-on-surface-variant">{review.comment}</p>}
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-surface-container-low p-4 text-sm text-on-surface-variant">
+                    Aún no hay reseñas para este producto o servicio.
+                  </p>
+                )}
+
+                {canBuy && !reviewFormOpen && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={beginReview}
+                      className="h-10 rounded-lg bg-primary px-4 font-medium text-on-primary hover:opacity-90"
+                    >
+                      {reviewsData.currentReview ? 'Editar mi reseña' : 'Colocar reseña'}
+                    </button>
+                    {reviewsData.currentReview && (
+                      <button
+                        type="button"
+                        onClick={handleDeleteReview}
+                        className="h-10 rounded-lg border border-red-200 px-4 font-medium text-red-600 hover:bg-red-50"
+                      >
+                        Eliminar mi reseña
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {canBuy && reviewFormOpen && (
+                  <form onSubmit={handleSaveReview} className="space-y-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
+                    <h3 className="font-semibold text-on-surface">
+                      {reviewsData.currentReview ? 'Editar reseña' : 'Tu reseña'}
+                    </h3>
+                    <div className="space-y-1">
+                      <label className="block text-sm font-medium text-on-surface">Calificación</label>
+                      <ReviewRatingPicker rating={reviewRating} onChange={setReviewRating} />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="review-comment" className="block text-sm font-medium text-on-surface">
+                        Comentario (opcional)
+                      </label>
+                      <textarea
+                        id="review-comment"
+                        value={reviewComment}
+                        onChange={event => setReviewComment(event.target.value)}
+                        maxLength={2000}
+                        rows={4}
+                        placeholder="Comparte tu experiencia con este producto o servicio"
+                        className="w-full resize-y rounded-lg border border-surface-container bg-surface-container-lowest p-3 text-sm text-on-surface"
+                      />
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setReviewFormOpen(false)}
+                        disabled={reviewSaving}
+                        className="h-10 rounded-lg border border-surface-container px-4 text-sm font-medium text-on-surface"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={reviewSaving}
+                        className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary disabled:opacity-60"
+                      >
+                        {reviewSaving ? 'Guardando...' : reviewsData.currentReview ? 'Guardar cambios' : 'Publicar reseña'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
+      {orderConfirmation && (
+        <div className="fixed bottom-4 right-4 z-[90] w-[calc(100%-2rem)] sm:w-full sm:max-w-md" role="status" aria-live="polite">
+          <section className="overflow-hidden rounded-2xl border border-green-200 bg-surface-container-lowest shadow-2xl">
+            <div className="flex items-start gap-3 p-4">
+              <span className="material-symbols-outlined text-2xl text-green-600">check_circle</span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="font-bold text-on-surface">Solicitud enviada al negocio</h2>
+                <p className="text-sm text-on-surface-variant">
+                  {orderConfirmation.productName}: el vendedor revisará tu pedido. Te avisaremos por el chat cuando responda.
+                  Si lo acepta, podrás pagar o cancelarlo desde Historial y Pagos.
+                </p>
+                <p className="text-xs text-outline">Este aviso desaparecerá automáticamente en 7 segundos.</p>
+                <Link
+                  href="/pedidos"
+                  onClick={() => setOrderConfirmation(null)}
+                  className="inline-flex pt-1 text-sm font-semibold text-primary hover:underline"
+                >
+                  Ir a Historial y Pagos
+                </Link>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrderConfirmation(null)}
+                aria-label="Cerrar aviso"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-outline hover:bg-surface-container"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+            <div className="h-1 w-full bg-green-100" />
+          </section>
         </div>
       )}
     </div>

@@ -1,17 +1,24 @@
 import { JsonLogger } from '../../observability/json.logger';
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
-import { CreateProductDto } from './dto/product.dto';
+import { CreateProductDto, CreateProductReviewDto, UpdateProductDto, UpdateProductReviewDto } from './dto/product.dto';
 import { localDay } from '../analytics/analytics.service';
 import { interestRange, summarizeInterest } from './interest-metrics';
-const seller = { select: { name: true, isVerified: true, avatar: true } };
+const seller = { select: {
+  name: true, isVerified: true, avatar: true, businessAddress: true,
+  businessLatitude: true, businessLongitude: true, businessHours: true,
+} };
 const purchases = { select: { orders: { where: { status: 'COMPLETED' as const } } } };
 @Injectable()
 export class MarketplaceService {
   constructor(private readonly prisma: PrismaService) {}
   private async requireBusiness(userId: string) {
     const user = await this.prisma.user.findUnique({
-      where: { id: userId }, select: { name: true, isVerified: true, profileType: true },
+      where: { id: userId },
+      select: {
+        name: true, isVerified: true, profileType: true, businessAddress: true,
+        businessLatitude: true, businessLongitude: true, businessHours: true,
+      },
     });
     if (!user) throw new NotFoundException('Usuario no encontrado');
     if (user.profileType !== 'business') throw new ForbiddenException('Solo las cuentas de negocio pueden administrar productos');
@@ -19,8 +26,14 @@ export class MarketplaceService {
   }
   private serialize(product: any) {
     const { seller: profile, _count, ...data } = product;
-    return { ...data, purchases: _count?.orders ?? 0, store: profile.name, sellerAvatar: profile.avatar, isVerified: profile.isVerified,
-      image: product.image || '', createdAt: product.createdAt.getTime() };
+    return {
+      ...data,
+      locationAddress: profile.businessAddress || null,
+      pickupAddress: product.deliveryOptions.includes('pickup') ? profile.businessAddress : null,
+      serviceHours: product.category === 'Servicios' ? profile.businessHours : null,
+      purchases: _count?.orders ?? 0, store: profile.name, sellerAvatar: profile.avatar, isVerified: profile.isVerified,
+      image: product.image || '', createdAt: product.createdAt.getTime(),
+    };
   }
 
   private async notifyFollowers(actorId: string, actorName: string, productName: string, productId: string): Promise<void> {
@@ -84,6 +97,68 @@ export class MarketplaceService {
       data: [{ productId, viewerId, day: new Date(`${localDay(now)}T00:00:00Z`), firstViewedAt: now }], skipDuplicates: true,
     });
     return { recorded: result.count === 1 };
+  }
+
+  private async requireReviewableProduct(userId: string, productId: string) {
+    await this.requirePersonal(userId);
+    const product = await this.prisma.product.findUnique({
+      where: { id: productId, seller: { profileType: 'business' } },
+      select: { id: true, sellerId: true },
+    });
+    if (!product) throw new NotFoundException('El producto ya no esta disponible');
+    if (product.sellerId === userId) throw new ForbiddenException('No puedes reseñar tu propio producto');
+    return product;
+  }
+
+  async reviews(userId: string, productId: string) {
+    await this.find(productId);
+    const [rows, aggregate, currentReview] = await Promise.all([
+      this.prisma.productReview.findMany({
+        where: { productId },
+        include: { user: { select: { id: true, name: true, avatar: true } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.productReview.aggregate({ where: { productId }, _avg: { rating: true }, _count: { _all: true } }),
+      this.prisma.productReview.findUnique({ where: { productId_userId: { productId, userId } } }),
+    ]);
+    return {
+      reviews: rows.map(({ user, ...review }) => ({ ...review, author: user })),
+      averageRating: aggregate._avg.rating,
+      total: aggregate._count._all,
+      currentReview,
+    };
+  }
+
+  async createReview(userId: string, productId: string, data: CreateProductReviewDto) {
+    await this.requireReviewableProduct(userId, productId);
+    const existing = await this.prisma.productReview.findUnique({
+      where: { productId_userId: { productId, userId } },
+      select: { id: true },
+    });
+    if (existing) throw new BadRequestException('Ya tienes una reseña para este producto; puedes editarla');
+    return this.prisma.productReview.create({
+      data: { productId, userId, rating: data.rating, comment: data.comment?.trim() || null },
+    });
+  }
+
+  async updateReview(userId: string, productId: string, data: UpdateProductReviewDto) {
+    await this.requireReviewableProduct(userId, productId);
+    const result = await this.prisma.productReview.updateMany({
+      where: { productId, userId },
+      data: {
+        rating: data.rating,
+        ...(data.comment !== undefined ? { comment: data.comment.trim() || null } : {}),
+      },
+    });
+    if (!result.count) throw new NotFoundException('No tienes una reseña para este producto');
+    return this.prisma.productReview.findUnique({ where: { productId_userId: { productId, userId } } });
+  }
+
+  async deleteReview(userId: string, productId: string) {
+    await this.requireReviewableProduct(userId, productId);
+    const result = await this.prisma.productReview.deleteMany({ where: { productId, userId } });
+    if (!result.count) throw new NotFoundException('No tienes una reseña para este producto');
+    return { success: true };
   }
 
   private async requirePersonal(userId: string) {
@@ -157,10 +232,20 @@ export class MarketplaceService {
 
   async create(userId: string, data: CreateProductDto) {
     const user = await this.requireBusiness(userId);
+    if (data.category === 'Servicios' && !user.businessHours?.trim()) {
+      throw new BadRequestException('Configura el horario de atención en tu perfil para publicar servicios');
+    }
+    if (!user.businessAddress?.trim()) {
+      throw new BadRequestException('Indica el nombre de la dirección del negocio en tu perfil');
+    }
+    if (user.businessLatitude == null || user.businessLongitude == null) {
+      throw new BadRequestException('Selecciona la ubicación del negocio en el mapa de tu perfil');
+    }
     const product = await this.prisma.product.create({
       data: { name: data.name, description: data.description, price: data.price,
         category: data.category, district: data.district, image: data.image || null,
         contactPhone: data.contactPhone || null, sellerId: userId,
+        deliveryOptions: data.deliveryOptions, preparationTimeMinutes: data.preparationTimeMinutes ?? null,
         store: user.name, isVerified: user.isVerified, status: 'Disponible' },
       include: { seller },
     });
@@ -168,6 +253,37 @@ export class MarketplaceService {
     // Notificar amigos/seguidores (fire-and-forget)
     this.notifyFollowers(userId, user.name, data.name, product.id);
 
+    return this.serialize(product);
+  }
+  async update(userId: string, id: string, data: UpdateProductDto) {
+    const user = await this.requireBusiness(userId);
+    if (data.category === 'Servicios' && !user.businessHours?.trim()) {
+      throw new BadRequestException('Configura el horario de atención en tu perfil para ofrecer servicios');
+    }
+    if (data.deliveryOptions !== undefined && !user.businessAddress?.trim()) {
+      throw new BadRequestException('Indica el nombre de la dirección del negocio en tu perfil');
+    }
+    if (data.deliveryOptions !== undefined && (user.businessLatitude == null || user.businessLongitude == null)) {
+      throw new BadRequestException('Selecciona la ubicación del negocio en el mapa de tu perfil');
+    }
+    const updateData = {
+      ...(data.name !== undefined ? { name: data.name } : {}),
+      ...(data.description !== undefined ? { description: data.description } : {}),
+      ...(data.price !== undefined ? { price: data.price } : {}),
+      ...(data.category !== undefined ? { category: data.category } : {}),
+      ...(data.district !== undefined ? { district: data.district } : {}),
+      ...(data.image !== undefined ? { image: data.image } : {}),
+      ...(data.contactPhone !== undefined ? { contactPhone: data.contactPhone.trim() || null } : {}),
+      ...(data.deliveryOptions !== undefined ? { deliveryOptions: data.deliveryOptions } : {}),
+      ...(data.preparationTimeMinutes !== undefined ? { preparationTimeMinutes: data.preparationTimeMinutes } : {}),
+    };
+    if (Object.keys(updateData).length === 0) throw new BadRequestException('Indica al menos un campo para actualizar');
+    const result = await this.prisma.product.updateMany({ where: { id, sellerId: userId }, data: updateData });
+    if (!result.count) throw new NotFoundException('Producto no encontrado o no pertenece a tu cuenta');
+    const product = await this.prisma.product.findUnique({
+      where: { id, seller: { profileType: 'business' } }, include: { seller, _count: purchases },
+    });
+    if (!product) throw new NotFoundException('Producto no encontrado');
     return this.serialize(product);
   }
   async status(userId: string, id: string, status: string) {

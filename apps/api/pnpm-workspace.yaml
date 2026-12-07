@@ -4,5 +4,6 @@ allowBuilds:
   '@prisma/engines': true
   bcryptjs: true
   prisma: true
+  protobufjs: set this to true or false
 minimumReleaseAgeExclude:
   - '@aws-sdk/client-s3@3.1156.0'
