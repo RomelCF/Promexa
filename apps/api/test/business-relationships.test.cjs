@@ -46,6 +46,11 @@ function fixture() {
       update: async ({ where, data }) => Object.assign(relations.find(row => row.id === where.id), data),
       deleteMany: async ({ where }) => { for (let i = relations.length - 1; i >= 0; i--) if (matches(relations[i], where)) relations.splice(i, 1); },
     },
+    recommendationImpression: {
+      findFirst: async () => null,
+      update: async () => null,
+      createManyAndReturn: async () => [],
+    },
     message: { findFirst: async ({ where }) => messages.find(row => matches(row, where)) || null },
     product: { findFirst: async () => ({ id: 'p', sellerId: 'bob' }) },
     notification: { create: async ({ data }) => { notifications.push(data); return data; }, updateMany: async () => ({ count: 0 }) },

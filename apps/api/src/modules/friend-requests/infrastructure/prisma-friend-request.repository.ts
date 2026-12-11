@@ -28,11 +28,30 @@ export class PrismaFriendRequestRepository extends FriendRequestRepository {
       { requesterId: first, addresseeId: second }, { requesterId: second, addresseeId: first },
     ] } });
   }
+  async recommendationImpression(viewerId: string, candidateId: string, impressionId?: string) {
+    if (!impressionId) return null;
+    const impression = await this.prisma.recommendationImpression.findFirst({
+      where: {
+        id: impressionId, viewerId, candidateId, outcome: null, friendship: null,
+      },
+      select: { id: true },
+    });
+    return impression?.id || null;
+  }
   find(id: string) { return this.prisma.friendship.findUnique({ where: { id } }); }
-  save(data: { requesterId: string; addresseeId: string; status: RequestStatus }, id?: string) {
+  save(data: { requesterId: string; addresseeId: string; status: RequestStatus; recommendationImpressionId?: string | null }, id?: string) {
     return id ? this.prisma.friendship.update({ where: { id }, data }) : this.prisma.friendship.create({ data });
   }
-  changeStatus(id: string, status: RequestStatus) { return this.prisma.friendship.update({ where: { id }, data: { status } }); }
+  async changeStatus(id: string, status: RequestStatus) {
+    const friendship = await this.prisma.friendship.update({ where: { id }, data: { status } });
+    if (friendship.recommendationImpressionId) {
+      await this.prisma.recommendationImpression.update({
+        where: { id: friendship.recommendationImpressionId },
+        data: { outcome: status, labeledAt: new Date() },
+      });
+    }
+    return friendship;
+  }
   async enqueueNotification(data: RequestNotification) {
     const injected: Record<string, string> = {};
     propagation.inject(context.active(), injected);

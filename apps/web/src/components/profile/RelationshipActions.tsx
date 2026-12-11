@@ -12,7 +12,11 @@ interface Relationship {
   canMessage: boolean;
 }
 
-export default function RelationshipActions({ userId, onChanged }: { userId: string; onChanged?: () => void }) {
+export default function RelationshipActions({ userId, recommendationImpressionId, onChanged }: {
+  userId: string;
+  recommendationImpressionId?: string;
+  onChanged?: () => void;
+}) {
   const { token, user } = useAuth();
   const [relation, setRelation] = useState<Relationship | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +52,14 @@ export default function RelationshipActions({ userId, onChanged }: { userId: str
       : accepting ? `friend-requests/${relation.friendshipId}/accept` : `${userId}/friend-request`;
     try {
       const response = await fetch(`/api/users/${path}`, {
-        method: following ? 'DELETE' : 'POST', headers: { Authorization: `Bearer ${token}` },
+        method: following ? 'DELETE' : 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(recommendationImpressionId && !following && !accepting ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(!following && !accepting && recommendationImpressionId
+          ? { body: JSON.stringify({ recommendationImpressionId }) }
+          : {}),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'No se pudo actualizar la relacion');

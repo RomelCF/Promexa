@@ -156,7 +156,7 @@ def test_score_candidate_formula_ponderada():
     # Assert: grafo 0.4*0.45 + tags 1.0*0.35 + ubicación 0.6*0.20 = 0.65
     assert result.score == 65.0
     assert result.mutual_count == 2
-    assert result.model_version == "promexa-graph-v1"
+    assert result.model_version == "promexa-heuristic-v1"
 
 
 def test_score_candidate_topado_en_99():

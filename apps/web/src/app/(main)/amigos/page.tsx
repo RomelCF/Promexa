@@ -32,6 +32,8 @@ export interface RecommendedUser {
   tags: string[];
   affinityScore: number;
   recommendationReason: string;
+  modelMode: 'trained' | 'cold_start';
+  recommendationImpressionId?: string;
   relationshipStatus: 'NONE' | 'REQUEST_SENT' | 'REQUEST_RECEIVED';
   friendshipId?: string;
 }
@@ -464,7 +466,7 @@ export default function AmigosPage() {
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-blue-600 text-[20px]">psychology</span>
               <span>
-                <strong>Algoritmo de Afinidad Promexa (ML Service):</strong> Las sugerencias se calculan en base a conexiones mutuas, intereses compartidos y cercanía geográfica.
+                <strong>Recomendaciones que aprenden de la comunidad:</strong> Al inicio se usa un ranking de respaldo. Con solicitudes aceptadas y rechazadas atribuibles a estas sugerencias, el modelo aprende a ordenarlas mejor.
               </span>
             </div>
           </div>
@@ -526,9 +528,16 @@ export default function AmigosPage() {
 
                         {/* Badge de afinidad ML */}
                         <div className="flex flex-col items-end">
-                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shadow-2xs">
+                          <span
+                            title={person.modelMode === 'trained'
+                              ? 'Puntaje del modelo todavía no calibrado; úsalo para ordenar, no como probabilidad fiable.'
+                              : 'Ranking heurístico de arranque mientras se reúnen resultados etiquetados.'}
+                            className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 shadow-2xs"
+                          >
                             <span className="material-symbols-outlined text-[13px]">bolt</span>
-                            {person.affinityScore}% afinidad
+                            {person.modelMode === 'trained'
+                              ? `${person.affinityScore}% aceptación estimada`
+                              : `${person.affinityScore}% afinidad inicial`}
                           </span>
                         </div>
                       </div>
@@ -590,7 +599,10 @@ export default function AmigosPage() {
                       </div>
                     </div>
 
-                    <RelationshipActions userId={person.id} />
+                    <RelationshipActions
+                      userId={person.id}
+                      recommendationImpressionId={person.recommendationImpressionId}
+                    />
                   </div>
                 );
               })}

@@ -2,7 +2,7 @@
 
 Documento complementario a [CONSTRUCCION_SOFTWARE.md](CONSTRUCCION_SOFTWARE.md), [CONSTRUCCION_SOFTWARE_SEMANAS_12_13.md](CONSTRUCCION_SOFTWARE_SEMANAS_12_13.md) y [CONSTRUCCION_SOFTWARE_SEMANA_14.md](CONSTRUCCION_SOFTWARE_SEMANA_14.md). Se aplicaron los temas de la **Sesión 15 (*Evolución de Software con IA y MLOps*)** sobre el repositorio real: ingeniería inversa con métricas medidas, reingeniería progresiva, clasificación del mantenimiento según ISO/IEC 14764, uso supervisado de IA generativa y monitoreo de *drift* del modelo de recomendaciones.
 
-> **Resumen ejecutivo:** La ingeniería inversa del repositorio encontró que la documentación prometía Neo4j sin que existiera en el código, que el "modelo" usaba ubicación e intereses fijos y que había dependencias sin uso. A partir de eso se hizo una **reingeniería progresiva** de las recomendaciones de amigos (amigos de amigos y luego Neo4j como modelo de lectura, detrás de un flag y con *fallback*). En el ml-service se agregó **versión y pesos del modelo en un solo lugar** y **métricas de drift** exportadas por OpenTelemetry. El trabajo se hizo con un asistente de IA (Claude Code) bajo supervisión del equipo, y el pipeline de CI detectó y bloqueó un error introducido por la IA antes de publicarse.
+> **Resumen ejecutivo:** La ingeniería inversa del repositorio encontró que la documentación prometía Neo4j sin que existiera en el código, que el "modelo" usaba ubicación e intereses fijos y que había dependencias sin uso. A partir de eso se hizo una **reingeniería progresiva** de las recomendaciones de amigos (amigos de amigos y luego Neo4j como modelo de lectura, detrás de un flag y con *fallback*). Ahora la API registra las características de las recomendaciones y enlaza las decisiones de amistad; el ml-service reentrena una **regresión logística** con solicitudes aceptadas/rechazadas y conserva el ranking heurístico durante el arranque en frío. El modelo y métricas se versionan y persisten en PostgreSQL. El trabajo se hizo con un asistente de IA (Claude Code) bajo supervisión del equipo, y el pipeline de CI detectó y bloqueó un error introducido por la IA antes de publicarse.
 
 ---
 
@@ -15,7 +15,7 @@ Documento complementario a [CONSTRUCCION_SOFTWARE.md](CONSTRUCCION_SOFTWARE.md),
 | **Reingeniería y migración progresiva** | **Aplicado** | Sección 2: recomendaciones Postgres → Neo4j con flag y *fallback* |
 | **ISO/IEC 14764** (correctivo, adaptativo, preventivo, perfectivo) | **Clasificado** | Sección 3: commits reales del proyecto |
 | **IA Generativa en el mantenimiento** | **Aplicado con supervisión** | Sección 4: Claude Code + caso del CI que detuvo un error de la IA |
-| **MLOps: versionado y reproducibilidad** | **Parcial (implementado lo proporcional)** | `MODEL_VERSION` y `WEIGHTS` en `apps/ml-service/app/main.py`, Docker, CI/CD |
+| **MLOps: entrenamiento, versionado y reproducibilidad** | **Implementado (con arranque en frío)** | Exposiciones y etiquetas en PostgreSQL; regresión logística periódica; versión del modelo y CI/CD |
 | **Observabilidad de modelos: Data Drift y Concept Drift** | **Implementado** | `_record_model_metrics` en `apps/ml-service/app/main.py` + `tests/test_model_monitoring.py` |
 | **Agentes inteligentes** | **Usado, no construido** | Sección 7 |
 | RAG, bases vectoriales, DVC, MLflow, LangChain/LangGraph | No implementado (no forzado) | Sección 8 |
@@ -33,8 +33,8 @@ Se recorrió el código de `apps/api`, `apps/ml-service` y `apps/web` y se contr
 | El README y la arquitectura mostraban **Neo4j** como base del grafo social, pero ningún archivo de la API ni del ml-service lo usaba | `grep -ri neo4j apps/api/src apps/ml-service/app` → sin resultados; solo existía el contenedor en `docker-compose.yml` | Primero se corrigió la documentación (`25b5084`); después se implementó (`2780898`) |
 | Las recomendaciones tomaban **30 usuarios arbitrarios** (`take: 30` sin orden), no amigos de amigos | `UsersService.getRecommendedFriends` | Reescrito: candidatos de 2º grado ordenados por amigos en común (`25b5084`) |
 | **Ubicación e intereses fijos** en el código: `'Lima, Perú'` y `['comunidad','promexa','negocios']` para todos los usuarios | `users.service.ts` | Ahora salen de las publicaciones del usuario y de cada candidato |
-| El "ML" es una **fórmula de pesos fijos** (45/35/20), no un modelo entrenado; los pesos estaban repetidos como literales | `apps/ml-service/app/main.py` | Pesos y versión centralizados (sección 5) |
-| **Dependencias declaradas sin uso** en el ml-service: `pandas`, `scikit-learn`, `numpy`, `neo4j`, `psycopg2-binary` | `requirements.txt` vs. `import` en `app/` | Documentado como deuda (sección 9) |
+| El scoring original era una **fórmula de pesos fijos** (45/35/20), no un modelo entrenado | `apps/ml-service/app/main.py` antes de esta modificación | Reemplazado por regresión logística supervisada, manteniendo la fórmula solo para el arranque en frío (sección 5) |
+| **Dependencias declaradas sin uso** en la revisión inicial del ml-service: `pandas`, `scikit-learn`, `numpy`, `neo4j`, `psycopg2-binary` | Imports de `apps/ml-service/app/` antes de esta modificación | `scikit-learn`, `numpy` y `psycopg2-binary` ahora se usan para entrenamiento/persistencia; revisar las restantes (sección 9) |
 | Carpetas de módulos vacías | `modules/notifications/`, `modules/recommendation-client/` (solo `.gitkeep`) | Documentado como deuda (sección 9) |
 
 ### 1.2 Métricas medidas
@@ -89,7 +89,7 @@ Clasificación de commits reales del repositorio:
 |---|---|---|
 | **Correctivo** | Corregir defectos descubiertos | `92acd63` *resolve application errors* · `a1b3786` cliente Socket.IO faltante en pruebas · `c35c715` fixture del benchmark PC3 que devolvía 500 en CI |
 | **Adaptativo** | Adaptarse a cambios del entorno | `c24dff3` Dockerfiles y CD a GitHub Container Registry · `2780898` integración con Neo4j y driver oficial · `7f03886` OpenTelemetry/Prometheus/Jaeger |
-| **Preventivo** | Evitar fallos futuros y reducir deuda | `0e43f39` *Extract Method* y pruebas AAA · `7f03886` *Transactional Outbox* (evita perder notificaciones) · `25b5084` corrección de la documentación de Neo4j · este documento: pesos centralizados y monitoreo de drift |
+| **Preventivo** | Evitar fallos futuros y reducir deuda | `0e43f39` *Extract Method* y pruebas AAA · `7f03886` *Transactional Outbox* (evita perder notificaciones) · `25b5084` corrección de la documentación de Neo4j · este documento: captura de etiquetas, entrenamiento reproducible y monitoreo |
 | **Perfectivo** | Mejorar funcionalidad o rendimiento | `25b5084` recomendaciones de amigos de amigos con datos reales · `ae89512` intranet de métricas · `d26dff2` métricas comerciales |
 
 ---
@@ -123,18 +123,17 @@ El 4 de diciembre de 2026 la IA cambió la selección de candidatos (`25b5084`) 
 
 ## 5. MLOps: versión y reproducibilidad del modelo
 
-El modelo de recomendaciones no se entrena con datos: es una función de puntuación con pesos definidos por el equipo. Por eso el MLOps que corresponde es **versionar el modelo como código** y hacer que cada resultado indique qué versión lo produjo:
+El servicio ahora sí usa **Machine Learning supervisado** cuando hay suficientes resultados observados. Aprende a estimar si una solicitud relacionada con una recomendación será aceptada, usando una regresión logística de `scikit-learn`. La captura de datos y el entrenamiento funcionan así:
 
-```python
-# apps/ml-service/app/main.py
-MODEL_VERSION = "promexa-graph-v1"
-WEIGHTS = {"graph": 0.45, "tags": 0.35, "location": 0.20}
-```
+1. **Descubrimiento de candidatos:** la API busca primero amigos de amigos (Neo4j si está habilitado; PostgreSQL como fuente de verdad/fallback). Completa hasta 30 perfiles personales con una ventana que rota diariamente, para no mostrar siempre los perfiles más recientes. El servicio ML ordena estos candidatos; no inventa perfiles fuera de esa lista.
+2. **Registro de exposición:** por cada lista devuelta, la API guarda en `recommendation_impressions` una instantánea minimizada: cantidad de amigos en común, similitud de etiquetas, coincidencia de ubicación, verificación y versión/modo del ranking. La tarjeta conserva el identificador de esa exposición y lo envía junto con la solicitud de amistad; el backend comprueba que corresponde a ese usuario y candidato.
+3. **Etiquetas observadas:** al aceptar o rechazar la solicitud, se actualiza la exposición enlazada con `ACCEPTED` o `REJECTED`. Una solicitud pendiente o una sugerencia sin acción queda **sin etiqueta**; no se inventa un rechazo por falta de respuesta. Solicitudes anteriores a este cambio tampoco se usan porque no guardaban esta relación ni las características originales.
+4. **Entrenamiento por lotes:** cada instancia del ml-service consulta PostgreSQL cada 15 minutos. Entrena cuando hay al menos **30 resultados**, con al menos **5 de cada clase**, y vuelve a ajustar después de cada **10 nuevas etiquetas**. Un *advisory lock* coordina varias instancias y los coeficientes/versionado se guardan en `recommendation_model_state`, no en el disco efímero del contenedor.
+5. **Características y predicción:** el modelo global (no personalizado por persona) usa `log1p(amigos en común)`, similitud Jaccard de etiquetas, coincidencia de ubicación y verificación. La regresión logística estima la aceptación entre las solicitudes atribuibles a recomendaciones y usa esa puntuación para ordenar candidatos.
 
-- Los pesos estaban repetidos como literales; ahora hay **una sola definición**. Cambiar un peso exige subir `MODEL_VERSION`, y ese cambio queda en git y pasa por CI.
-- Cada respuesta del endpoint y cada métrica incluye `model_version`, así que se pueden comparar versiones en producción.
-- Una prueba verifica que los pesos sumen 1 (`test_model_weights_are_a_valid_distribution`).
-- **Reproducibilidad del entorno:** `requirements.txt`, Dockerfile del ml-service e imagen inmutable `ghcr.io/...-ml-service:sha-<commit>` publicada por CD.
+**Arranque en frío y límites:** antes de alcanzar los umbrales, el servicio sigue funcionando con las reglas heurísticas originales; `model_mode` indica `cold_start` o `trained`. El score entrenado es una estimación del modelo **todavía no calibrada ni validada en un conjunto temporal separado**, por lo que orienta el orden y no debe presentarse como una probabilidad fiable. El aprendizaje comienza con las nuevas decisiones que se produzcan después de aplicar la migración.
+
+**Reproducibilidad:** la migración crea las tablas de exposiciones y estado del modelo; el dataset etiquetado y los coeficientes persisten en PostgreSQL. La versión de cada modelo entrenado incluye una huella de sus coeficientes, y las imágenes siguen publicándose como `ghcr.io/...-ml-service:sha-<commit>`. Para habilitar el entrenamiento en despliegue, configurar `ML_DATABASE_URL` para apuntar a la misma base PostgreSQL de la API.
 
 ---
 
@@ -144,11 +143,11 @@ Un modelo puede degradarse sin que el código cambie, porque cambian los datos. 
 
 | Métrica | Tipo | Qué detecta |
 |---|---|---|
-| `ml.candidate.mutual_count` | Histograma | **Data drift** en la estructura de la red: si baja la cantidad de amigos en común, la red social cambió |
-| `ml.candidate.missing_features` (`feature=tags` o `location`) | Contador | **Calidad de datos de entrada**: candidatos que llegan sin intereses o sin ubicación |
-| `ml.recommendation.score` | Histograma | **Desplazamiento de las salidas**: si la distribución de scores se mueve sin cambiar `model_version`, cambió la relación entre los datos y el resultado |
+| `ml.candidate.mutual_count` | Histograma | Cambios en la estructura de la red de recomendaciones |
+| `ml.candidate.missing_features` (`feature=tags` o `location`) | Contador | Calidad de las características de entrada |
+| `ml.recommendation.score` | Histograma | Cambios en la distribución del score del modelo o del ranking heurístico |
 
-Todas llevan la etiqueta `model_version`. Para verlas con el stack de observabilidad levantado (`docker compose -f docker-compose.observability.yml up -d` y `OTEL_ENABLED=true`), consultar en Prometheus (`http://localhost:9090`):
+Todas llevan las etiquetas `model_version` y `model_mode`. Estas métricas describen entradas y salidas; por sí solas no prueban *data drift* ni *concept drift*. La tabla de exposiciones permite relacionar decisiones aceptadas/rechazadas con la versión que ordenó cada recomendación y evaluar esa tasa posteriormente. Para ver las métricas con el stack de observabilidad levantado (`docker compose -f docker-compose.observability.yml up -d` y `OTEL_ENABLED=true`), consultar en Prometheus (`http://localhost:9090`):
 
 ```
 {__name__=~"ml_recommendation_score.*|ml_candidate.*"}
@@ -156,7 +155,7 @@ Todas llevan la etiqueta `model_version`. Para verlas con el stack de observabil
 
 **Prueba automatizada:** `apps/ml-service/tests/test_model_monitoring.py` llama al endpoint con un candidato completo y otro sin tags ni ubicación, y comprueba con un `InMemoryMetricReader` que se registran los tres tipos de métrica con la versión del modelo.
 
-**Límite:** el *concept drift* en sentido estricto requiere comparar con el resultado real (si la recomendación terminó en una solicitud de amistad aceptada). Hoy no se guarda de qué recomendación salió cada solicitud, así que esa métrica queda como siguiente paso.
+**Límite:** registrar resultados ya permite comparar aceptación/rechazo por versión, pero todavía faltan evaluación temporal *holdout*, calibración de scores y pruebas A/B para demostrar que el nuevo ranking mejora frente al arranque en frío.
 
 ---
 
@@ -169,7 +168,7 @@ No se construyó un agente dentro de Promexa, pero el mantenimiento de esta etap
 ## 8. Aspectos no implementados (no forzados)
 
 - **RAG y bases de datos vectoriales:** el repositorio es pequeño (61 archivos en la API) y cabe completo en el contexto de un asistente; un índice vectorial no aporta todavía.
-- **DVC y MLflow:** no hay datasets de entrenamiento ni experimentos que registrar; el modelo es una fórmula versionada en git. Pasarían a ser necesarios si el scoring se reemplaza por un modelo entrenado con el historial de solicitudes aceptadas.
+- **DVC y MLflow:** el primer modelo es pequeño y se entrena desde las etiquetas operativas persistidas en PostgreSQL. Un registro de experimentos y datasets versionados puede añadirse cuando haya volumen para comparar experimentos de forma sistemática.
 - **LangChain / LangGraph:** construir un agente propio no resuelve ninguna necesidad actual del producto.
 
 ---
@@ -178,16 +177,17 @@ No se construyó un agente dentro de Promexa, pero el mantenimiento de esta etap
 
 - Dividir `users.service.ts` (758 líneas, 26 métodos) por responsabilidades.
 - Mover `outboxSetting` a `common/` para quitar la dependencia `recommendations → outbox`.
-- Quitar de `apps/ml-service/requirements.txt` las dependencias sin uso.
 - Borrar `modules/notifications/` y `modules/recommendation-client/`.
-- Agregar `@@index([addresseeId, status])` a `friendships`.
-- Registrar el origen de cada solicitud de amistad para medir la tasa de aceptación por versión del modelo (*concept drift* real).
+- Definir retención y privacidad para exposiciones sin etiqueta, que no participan en el entrenamiento.
+- Medir calibración y calidad en un *holdout* temporal y con una prueba A/B antes de tratar el score como probabilidad.
+- Quitar de `apps/ml-service/requirements.txt` dependencias aún sin uso (`pandas`, Neo4j, `requests` y `python-dotenv`, tras confirmar imports).
 
 ---
 
 ## 10. Estado de verificación
 
-- **ML Service:** `pytest tests -q` → **32 passed** (incluye las 2 pruebas nuevas de monitoreo del modelo).
-- **API:** `npm test` → **92 passed**; `npm run test:neo4j` contra Neo4j 5 real → **1 passed**.
+- **ML Service:** `pytest tests -q` → **35 passed**; incluye entrenamiento sintético, ranking aprendido y las [pruebas de monitoreo del modelo](apps/ml-service/tests/test_model_monitoring.py).
+- **API:** `npm run build` pasó y las pruebas focalizadas de recomendaciones/solicitudes → **24 passed**. La suite completa reportó **111 passed, 8 canceladas** en pruebas del worker/circuit breaker por temporizadores (`Promise resolution is still pending...`); no reportó fallos de aserción. El caso nuevo de PostgreSQL que verifica el enlace y la etiqueta se ejecutará en el job de integración `test:outbox`.
+- **Web:** `npm run build` completó correctamente.
 - **CI/CD en GitHub Actions** (commit `c35c715`): `Promexa CI` **6/6** jobs en verde (incluye `Neo4j (grafo social real en contenedor efimero)`) y `Promexa CD` publicó las imágenes de `api`, `web` y `ml-service`.
 - **Métricas de la sección 1.2:** `radon 6.x` y `madge 8` ejecutados de forma puntual, sin agregarlos como dependencias del proyecto.

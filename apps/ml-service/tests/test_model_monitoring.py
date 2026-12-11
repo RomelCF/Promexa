@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from opentelemetry import metrics
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
-from app.main import app, MODEL_VERSION, WEIGHTS
+from app.main import app, HEURISTIC_MODEL_VERSION, WEIGHTS
 
 reader = InMemoryMetricReader()
 metrics.set_meter_provider(MeterProvider(metric_readers=[reader]))
@@ -31,10 +31,11 @@ def test_recommendation_exports_drift_signals_tagged_with_model_version():
     response = TestClient(app).post('/recommendations/users', json=body)
     # Assert
     assert response.status_code == 200
-    assert response.json()['model_version'] == MODEL_VERSION
+    assert response.json()['model_version'] == HEURISTIC_MODEL_VERSION
+    assert response.json()['model_mode'] == 'cold_start'
 
-    scores = _points('ml.recommendation.score')
-    assert scores and all(p.attributes['model_version'] == MODEL_VERSION for p in scores)
+    scores = [p for p in _points('ml.recommendation.score') if p.attributes['model_mode'] == 'cold_start']
+    assert scores and all(p.attributes['model_version'] == HEURISTIC_MODEL_VERSION for p in scores)
     assert sum(p.count for p in scores) >= 2
 
     mutual = _points('ml.candidate.mutual_count')

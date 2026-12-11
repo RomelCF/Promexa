@@ -3,6 +3,7 @@ export interface Friendship {
   id: string;
   requesterId: string;
   addresseeId: string;
+  recommendationImpressionId?: string | null;
   status: RequestStatus;
   createdAt?: Date;
   updatedAt?: Date;

@@ -15,10 +15,13 @@ export async function POST(
     if (authHeader) {
       headers['Authorization'] = authHeader;
     }
+    const requestBody = await request.text();
+    if (requestBody) headers['Content-Type'] = 'application/json';
 
     const res = await fetch(`${backendUrl}/users/${targetId}/friend-request`, {
       method: 'POST',
       headers,
+      ...(requestBody ? { body: requestBody } : {}),
     });
 
     const data = await res.json();

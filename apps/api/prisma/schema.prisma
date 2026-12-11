@@ -47,6 +47,8 @@ model User {
 
   sentFriendRequests     Friendship[] @relation("SentFriendships")
   receivedFriendRequests Friendship[] @relation("ReceivedFriendships")
+  recommendationViews   RecommendationImpression[] @relation("RecommendationViewer")
+  recommendationCandidates RecommendationImpression[] @relation("RecommendationCandidate")
   posts                  Post[]       @relation("UserPosts")
   products               Product[]    @relation("UserProducts")
   notificationsReceived  Notification[] @relation("UserNotifications")
@@ -81,15 +83,54 @@ model Friendship {
   id          String             @id @default(uuid())
   requesterId String
   addresseeId String
+  recommendationImpressionId String? @unique
   status      RelationshipStatus @default(PENDING)
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
   requester   User               @relation("SentFriendships", fields: [requesterId], references: [id], onDelete: Cascade)
   addressee   User               @relation("ReceivedFriendships", fields: [addresseeId], references: [id], onDelete: Cascade)
+  recommendationImpression RecommendationImpression? @relation(fields: [recommendationImpressionId], references: [id], onDelete: SetNull)
 
   @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
   @@map("friendships")
+}
+
+model RecommendationImpression {
+  id          String   @id @default(uuid())
+  viewerId    String   @map("viewer_id")
+  candidateId String   @map("candidate_id")
+  mutualCount Int      @default(0) @map("mutual_count")
+  tagSimilarity Float  @default(0) @map("tag_similarity")
+  locationMatch Boolean @default(false) @map("location_match")
+  isVerified  Boolean  @default(false) @map("is_verified")
+  modelVersion String  @db.VarChar(100) @map("model_version")
+  modelMode   String   @db.VarChar(20) @map("model_mode")
+  outcome     String?  @db.VarChar(20)
+  labeledAt   DateTime? @db.Timestamptz(3) @map("labeled_at")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+
+  viewer      User     @relation("RecommendationViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  candidate   User     @relation("RecommendationCandidate", fields: [candidateId], references: [id], onDelete: Cascade)
+  friendship  Friendship?
+
+  @@index([outcome, labeledAt])
+  @@index([viewerId, candidateId, createdAt])
+  @@map("recommendation_impressions")
+}
+
+model RecommendationModelState {
+  id              String   @id
+  modelVersion    String   @db.VarChar(100) @map("model_version")
+  coefficients    Json
+  intercept       Float
+  trainedSamples  Int      @map("trained_samples")
+  positiveSamples Int      @map("positive_samples")
+  negativeSamples Int      @map("negative_samples")
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3) @map("updated_at")
+
+  @@map("recommendation_model_state")
 }
 
 model Post {

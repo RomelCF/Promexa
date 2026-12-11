@@ -255,6 +255,7 @@ def test_response_includes_model_version():
     )
     data = response.json()
     assert "model_version" in data
-    assert data["model_version"] == "promexa-graph-v1"
+    assert data["model_version"] == "promexa-heuristic-v1"
+    assert data["model_mode"] == "cold_start"
     item = data["recommended_users"][0]
-    assert item["model_version"] == "promexa-graph-v1"
+    assert item["model_version"] == "promexa-heuristic-v1"

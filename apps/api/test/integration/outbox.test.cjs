@@ -56,6 +56,22 @@ test('PostgreSQL transactional outbox', { skip: !url }, async t => {
       assert.ok((await prisma.notificationOutbox.findUnique({ where: { id: event.id } })).processedAt);
     });
 
+    await t.test('recommendation impressions are linked and labeled by the eventual request decision', async () => {
+      const [alice, bob] = await pair();
+      const impression = await prisma.recommendationImpression.create({
+        data: {
+          viewerId: alice.id, candidateId: bob.id, mutualCount: 2, tagSimilarity: 0.5,
+          locationMatch: true, isVerified: true, modelVersion: 'promexa-heuristic-v1', modelMode: 'cold_start',
+        },
+      });
+      const sent = await send.execute(alice.id, bob.id, impression.id);
+      assert.equal(sent.friendship.recommendationImpressionId, impression.id);
+      await respond.execute(sent.friendship.id, bob.id, 'accept');
+      const labeled = await prisma.recommendationImpression.findUnique({ where: { id: impression.id } });
+      assert.equal(labeled.outcome, 'ACCEPTED');
+      assert.ok(labeled.labeledAt);
+    });
+
     await t.test('replaying a delivered event cannot duplicate or unread a dismissed notification', async () => {
       const [alice, bob] = await pair();
       await send.execute(alice.id, bob.id);

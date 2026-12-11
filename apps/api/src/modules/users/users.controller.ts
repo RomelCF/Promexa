@@ -84,9 +84,9 @@ export class UsersController {
 
   @Post(':id/friend-request')
   @UseGuards(JwtAuthGuard)
-  async sendFriendRequest(@Param('id') targetId: string, @Request() req) {
+  async sendFriendRequest(@Param('id') targetId: string, @Request() req, @Body() body?: { recommendationImpressionId?: string }) {
     const currentUserId = req.user.userId;
-    return this.usersService.sendFriendRequest(currentUserId, targetId);
+    return this.usersService.sendFriendRequest(currentUserId, targetId, body?.recommendationImpressionId);
   }
 
   @Get('friend-requests')

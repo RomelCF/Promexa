@@ -10,6 +10,16 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import * as bcrypt from 'bcryptjs';
 import { canMessage } from './relationship-policy';
 
+function recommendationTagSimilarity(userTags: string[], candidateTags: string[]) {
+  const user = new Set(userTags.map(tag => tag.toLowerCase()));
+  const candidate = new Set(candidateTags.map(tag => tag.toLowerCase()));
+  if (user.size && candidate.size) {
+    const intersection = [...user].filter(tag => candidate.has(tag)).length;
+    return intersection / new Set([...user, ...candidate]).size;
+  }
+  return candidate.size ? 0.35 : 0;
+}
+
 @Injectable()
 export class UsersService implements OnModuleInit {
   constructor(
@@ -379,11 +389,21 @@ export class UsersService implements OnModuleInit {
       where: { id: { in: secondDegreeIds }, profileType: 'personal' },
       select: candidateSelect,
     }) : [];
-    const others = secondDegree.length < LIMIT ? await this.prisma.user.findMany({
-      where: { id: { notIn: [currentUserId, ...friendIds, ...secondDegreeIds] }, profileType: 'personal' },
+    const otherLimit = LIMIT - secondDegree.length;
+    const otherWhere = {
+      id: { notIn: [currentUserId, ...friendIds, ...secondDegreeIds] },
+      profileType: 'personal' as const,
+    };
+    const otherCount = otherLimit ? await this.prisma.user.count({ where: otherWhere }) : 0;
+    const maxOffset = Math.max(0, otherCount - otherLimit);
+    const dailyRotation = Math.floor(Date.now() / 86400000);
+    const otherOffset = maxOffset ? dailyRotation % (maxOffset + 1) : 0;
+    const others = otherLimit && otherCount ? await this.prisma.user.findMany({
+      where: otherWhere,
       select: candidateSelect,
-      orderBy: { createdAt: 'desc' },
-      take: LIMIT - secondDegree.length,
+      orderBy: { id: 'asc' },
+      skip: otherOffset,
+      take: otherLimit,
     }) : [];
     const candidates = [...secondDegree, ...others];
     if (candidates.length === 0) return [];
@@ -458,11 +478,35 @@ export class UsersService implements OnModuleInit {
         ...cand,
         affinityScore,
         recommendationReason,
-        modelVersion: mlItem?.model_version || 'promexa-graph-v1',
+        modelVersion: mlItem?.model_version || 'promexa-heuristic-v1',
+        modelMode: mlItem?.model_mode || 'cold_start',
       };
     });
 
-    return scoredList.sort((a, b) => b.affinityScore - a.affinityScore);
+    const impressions = await this.prisma.recommendationImpression.createManyAndReturn({
+      data: candidateFeatures.map(candidate => {
+        const mlItem = mlMap.get(candidate.id);
+        const candidateTags = candidate.tags || [];
+        const userLocation = (viewerLocation || '').toLowerCase();
+        const candidateLocation = (candidate.location || '').toLowerCase();
+        return {
+          viewerId: currentUserId,
+          candidateId: candidate.id,
+          mutualCount: candidate.mutualCount,
+          tagSimilarity: recommendationTagSimilarity(viewerTags, candidateTags),
+          locationMatch: Boolean(userLocation && candidateLocation && candidateLocation.includes(userLocation)),
+          isVerified: candidate.isVerified,
+          modelVersion: mlItem?.model_version || 'promexa-heuristic-v1',
+          modelMode: mlItem?.model_mode || 'cold_start',
+        };
+      }),
+      select: { id: true, candidateId: true },
+    });
+
+    const impressionIds = new Map(impressions.map(impression => [impression.candidateId, impression.id]));
+    return scoredList
+      .map(candidate => ({ ...candidate, recommendationImpressionId: impressionIds.get(candidate.id) }))
+      .sort((a, b) => b.affinityScore - a.affinityScore);
   }
 
   /** Amigos de amigos → nº de amigos en común. Usa Neo4j si está activo; ante cualquier fallo, PostgreSQL. */
@@ -561,8 +605,8 @@ export class UsersService implements OnModuleInit {
     }));
   }
 
-  async sendFriendRequest(currentUserId: string, targetId: string) {
-    return this.friendRequests.send(currentUserId, targetId);
+  async sendFriendRequest(currentUserId: string, targetId: string, recommendationImpressionId?: string) {
+    return this.friendRequests.send(currentUserId, targetId, recommendationImpressionId);
   }
 
   async followBusiness(currentUserId: string, targetId: string) {

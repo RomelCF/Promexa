@@ -7,7 +7,9 @@ import { FriendRequestError } from '../domain/friend-request';
 @Injectable()
 export class FriendRequestsFacade {
   constructor(private readonly sendRequest: SendFriendRequestUseCase, private readonly respond: RespondFriendRequestUseCase) {}
-  send(actorId: string, targetId: string) { return this.http(() => this.sendRequest.execute(actorId, targetId)); }
+  send(actorId: string, targetId: string, recommendationImpressionId?: string) {
+    return this.http(() => this.sendRequest.execute(actorId, targetId, recommendationImpressionId));
+  }
   accept(id: string, actorId: string) { return this.http(() => this.respond.execute(id, actorId, 'accept')); }
   reject(id: string, actorId: string) { return this.http(() => this.respond.execute(id, actorId, 'reject')); }
   private async http<T>(operation: () => Promise<T>): Promise<T> {
