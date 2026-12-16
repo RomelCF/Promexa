@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/postgres/prisma.service';
 import { CreateOrderDto, OrderActionDto } from './dto/order.dto';
@@ -6,6 +6,7 @@ import { ACTIVE_STATUSES, nextStatus, OrderAction, OrderRole, OrderRuleError, Or
 import { RouteEstimator } from './route-estimator';
 import { ChatGateway } from '../chat/chat.gateway';
 import { StorageService } from '../storage/storage.service';
+import { billingEnabled, billingProblem, invoicePdf, ORDER_COMPLETED } from '../billing/flowfacture';
 
 const party = { select: { id: true, name: true, avatar: true } };
 const METHOD_LABEL = { YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA: 'transferencia' };
@@ -26,6 +27,15 @@ export class OrdersService {
     const file = order.paymentProof?.match(/\/storage\/images\/voucher\/[^/]+\/([0-9a-f-]{36}\.webp)$/)?.[1];
     if (!file) throw new NotFoundException('Este pedido no tiene voucher');
     return this.storage!.read('voucher', order.buyerId, file);
+  }
+
+  /** PDF del comprobante electrónico, solo para el comprador o el vendedor del pedido. */
+  async invoice(userId: string, orderId: string) {
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: { buyerId: true, sellerId: true, invoiceId: true } });
+    if (!order || (order.buyerId !== userId && order.sellerId !== userId)) throw new NotFoundException('Pedido no encontrado');
+    if (!order.invoiceId || !billingEnabled()) throw new NotFoundException('Este pedido aún no tiene comprobante');
+    try { return await invoicePdf(order.invoiceId); }
+    catch { throw new BadGatewayException('No se pudo obtener el comprobante. Intenta en unos minutos'); }
   }
 
   private serialize(order: any, firstContactAt?: Date) {
@@ -163,7 +173,12 @@ export class OrdersService {
         if (!dto.paymentMethod) throw new BadRequestException('Indica el método de pago');
         const voucher = new RegExp(`^${apiBase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/storage/images/voucher/${order.buyerId}/[0-9a-f-]{36}\\.webp$`);
         if (!dto.paymentProof || !voucher.test(dto.paymentProof)) throw new BadRequestException('Sube la imagen del voucher de pago');
-        Object.assign(data, { paymentMethod: dto.paymentMethod, paymentProof: dto.paymentProof, paidAt: now, sellerNote: null });
+        // Comprobante opcional: sin datos no se emite (pedidos de antes de la facturación).
+        const billing = dto.billingType ? { billingType: dto.billingType, billingDocument: dto.billingDocument, billingName: dto.billingName } : null;
+        const problem = billing && billingProblem(billing.billingType, billing.billingDocument, billing.billingName);
+        if (problem) throw new BadRequestException(problem);
+        Object.assign(data, { paymentMethod: dto.paymentMethod, paymentProof: dto.paymentProof, paidAt: now, sellerNote: null },
+          billing || { billingType: null, billingDocument: null, billingName: null });
         text = `💸 Pagó por ${METHOD_LABEL[dto.paymentMethod]} y subió su voucher. Revísalo en "Pedidos".`;
         break;
       }
@@ -185,6 +200,10 @@ export class OrdersService {
       // Solo avanza si nadie lo cambió desde que se leyó (dos pestañas, comprador y vendedor a la vez).
       const updated = await tx.order.updateMany({ where: { id: order.id, status: order.status }, data });
       if (!updated.count) throw new ConflictException('El pedido cambió mientras tanto. Recarga la página');
+      // Misma transacción que el cambio de estado: si el pedido se completa, el comprobante queda encolado sí o sí.
+      if (action === 'complete' && order.billingDocument && billingEnabled()) {
+        await tx.notificationOutbox.create({ data: { type: ORDER_COMPLETED, payload: { orderId: order.id } } });
+      }
       return tx.message.create({ data: {
         senderId: userId, recipientId: role === 'buyer' ? order.sellerId : order.buyerId,
         text: `${text}\n(${order.quantity} ${order.itemType === 'service' ? 'personas' : 'unidades'} × ${order.productName})`,

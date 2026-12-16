@@ -5,6 +5,7 @@ import { context, metrics, propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, 
 import { PrismaService } from '../../database/postgres/prisma.service';
 import { JsonLogger } from '../../observability/json.logger';
 import { requestContext } from '../../observability/request-context';
+import { issueInvoice, ORDER_COMPLETED } from '../billing/flowfacture';
 
 export function outboxSetting(name: string, fallback: number, min: number, max: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -31,7 +32,18 @@ function notificationPayload(event: NotificationOutbox) {
 @Injectable()
 export class OutboxProcessor {
   private readonly leaseMs = outboxSetting('OUTBOX_LEASE_MS', 30000, 1000, 300000);
+  issueInvoice = issueInvoice; // reemplazable en tests
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Emite el comprobante fuera de la transacción: la llamada HTTP no retiene locks y es idempotente por pedido. */
+  private async invoice(event: NotificationOutbox) {
+    const orderId = (event.payload as Record<string, unknown>)?.orderId;
+    if (typeof orderId !== 'string') throw new Error('INVALID_OUTBOX_EVENT');
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    // Pedido borrado (cuenta eliminada) o ya emitido: no hay nada que enviar.
+    if (!order?.billingDocument || order.invoiceId) return { orderId, data: null };
+    return { orderId, data: await this.issueInvoice(order) };
+  }
 
   async processBatch(limit = 20) {
     let claimed = 0;
@@ -73,6 +85,7 @@ export class OutboxProcessor {
         const started = performance.now();
         let outcome = 'delivered';
         try {
+          const billing = event.type === ORDER_COMPLETED ? await this.invoice(event) : null;
           const delivered = await this.prisma.$transaction(async tx => {
             // Fence expired workers. Hold this row lock until notification and
             // acknowledgement commit together, even if the lease expires meanwhile.
@@ -82,16 +95,20 @@ export class OutboxProcessor {
                 AND "processedAt" IS NULL AND "lockedUntil" > CURRENT_TIMESTAMP
               FOR UPDATE`;
             if (!owned.length) return false;
-            const { relationshipUpdatedAt, ...payload } = notificationPayload(event);
-            let read = false;
-            if (payload.type === 'FRIEND_REQUEST') {
-              const friendship = await tx.friendship.findUnique({ where: { id: payload.friendshipId } });
-              read = !friendship || friendship.status !== 'PENDING'
-                || friendship.requesterId !== payload.actorId || friendship.addresseeId !== payload.userId
-                || Boolean(relationshipUpdatedAt && friendship.updatedAt.toISOString() !== relationshipUpdatedAt);
+            if (billing) {
+              if (billing.data) await tx.order.updateMany({ where: { id: billing.orderId }, data: billing.data });
+            } else {
+              const { relationshipUpdatedAt, ...payload } = notificationPayload(event);
+              let read = false;
+              if (payload.type === 'FRIEND_REQUEST') {
+                const friendship = await tx.friendship.findUnique({ where: { id: payload.friendshipId } });
+                read = !friendship || friendship.status !== 'PENDING'
+                  || friendship.requesterId !== payload.actorId || friendship.addresseeId !== payload.userId
+                  || Boolean(relationshipUpdatedAt && friendship.updatedAt.toISOString() !== relationshipUpdatedAt);
+              }
+              await tx.notification.upsert({ where: { outboxEventId: event.id },
+                create: { ...payload, outboxEventId: event.id, createdAt: event.createdAt, read }, update: {} });
             }
-            await tx.notification.upsert({ where: { outboxEventId: event.id },
-              create: { ...payload, outboxEventId: event.id, createdAt: event.createdAt, read }, update: {} });
             await tx.notificationOutbox.update({ where: { id: event.id }, data: {
               processedAt: new Date(), leaseToken: null, lockedUntil: null, lastError: null,
             } });
@@ -102,9 +119,9 @@ export class OutboxProcessor {
         } catch (error) {
           outcome = 'retry';
           span.setStatus({ code: SpanStatusCode.ERROR });
-          const code = typeof error?.code === 'string' && /^P\d{4}$/.test(error.code) ? error.code
+          const code = typeof error?.outboxCode === 'string' ? error.outboxCode : typeof error?.code === 'string' && /^P\d{4}$/.test(error.code) ? error.code
             : error?.message === 'INVALID_OUTBOX_EVENT' ? 'INVALID_EVENT' : 'DELIVERY_FAILED';
-          const wait = retryDelay(event.attempts);
+          const wait = Math.max(retryDelay(event.attempts), error?.retryAfterMs ?? 0);
           // A stale worker cannot release or reschedule a newer owner's lease.
           await this.prisma.$executeRaw`
             UPDATE "notification_outbox"

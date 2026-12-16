@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { PAYMENT_METHODS } from '../domain/order';
+import { BILLING_TYPES } from '../../billing/flowfacture';
 
 const trim = ({ value }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -18,5 +19,8 @@ export class CreateOrderDto {
 export class OrderActionDto {
   @IsOptional() @IsIn(PAYMENT_METHODS) paymentMethod?: typeof PAYMENT_METHODS[number];
   @IsOptional() @IsString() @MaxLength(500) paymentProof?: string;
+  @IsOptional() @IsIn(BILLING_TYPES) billingType?: typeof BILLING_TYPES[number];
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(11) billingDocument?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) billingName?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string;
 }

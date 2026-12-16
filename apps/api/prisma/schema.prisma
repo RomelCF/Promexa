@@ -356,6 +356,12 @@ model Order {
   sellerNote    String?     @db.VarChar(500)
   paymentMethod String?     @db.VarChar(20)
   paymentProof  String?     @db.VarChar(500)
+  billingType   String?     @db.VarChar(10)
+  billingDocument String?   @db.VarChar(11)
+  billingName   String?     @db.VarChar(200)
+  invoiceId     String?     @db.VarChar(100)
+  invoiceNumber String?     @db.VarChar(30)
+  invoiceError  String?     @db.VarChar(300)
   acceptedAt    DateTime?
   paidAt        DateTime?
   completedAt   DateTime?

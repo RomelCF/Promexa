@@ -20,6 +20,10 @@ export default function PedidosPage() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [methods, setMethods] = useState<Record<string, PaymentMethod>>({});
   const [vouchers, setVouchers] = useState<Record<string, File | undefined>>({});
+  const [billing, setBilling] = useState<Record<string, { type: 'boleta' | 'factura'; document: string; name: string }>>({});
+  const billingOf = (id: string) => billing[id] || { type: 'boleta' as const, document: '', name: user?.name || '' };
+  const setBillingField = (id: string, field: 'type' | 'document' | 'name', value: string) =>
+    setBilling(previous => ({ ...previous, [id]: { ...billingOf(id), [field]: value } }));
 
   const load = useCallback(async () => {
     if (!token || !user) return;
@@ -38,24 +42,26 @@ export default function PedidosPage() {
       // La respuesta no trae comprador/vendedor ni primer contacto: se conservan los de la lista.
       setOrders(previous => previous.map(o => (o.id === updated.id ? { ...o, ...updated } : o)));
       setNotes(previous => ({ ...previous, [order.id]: '' }));
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo actualizar el pedido'); }
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo actualizar el pedido'); return false; }
     finally { setBusy(null); }
   };
 
-  // El voucher es privado: se pide con el token y se abre como blob (un <a href> no puede enviar el token).
-  const openVoucher = async (order: Order) => {
+  // Voucher y comprobante son privados: se piden con el token y se abren como blob (un <a href> no puede enviar el token).
+  const openPrivate = async (order: Order, file: 'voucher' | 'invoice') => {
+    const failed = file === 'voucher' ? 'No se pudo abrir el voucher' : 'No se pudo abrir el comprobante';
     const tab = window.open('', '_blank'); // se abre ya, dentro del clic, para que el navegador no la bloquee
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/orders/${order.id}/voucher`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/orders/${order.id}/${file}`, {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
       });
-      if (!res.ok) throw new Error('No se pudo abrir el voucher');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || failed);
       const url = URL.createObjectURL(await res.blob());
       if (tab) tab.location.href = url; else window.location.href = url;
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
       tab?.close();
-      setError(e instanceof Error ? e.message : 'No se pudo abrir el voucher');
+      setError(e instanceof Error ? e.message : failed);
     }
   };
 
@@ -64,12 +70,20 @@ export default function PedidosPage() {
     const method = methods[order.id];
     if (!method) { setError('Elige el método de pago'); return; }
     if (!file) { setError('Adjunta la imagen del voucher'); return; }
+    const receipt = billingOf(order.id);
+    if (receipt.type === 'boleta' ? !/^\d{8}$/.test(receipt.document.trim()) : !/^\d{11}$/.test(receipt.document.trim())) {
+      setError(receipt.type === 'boleta' ? 'Ingresa tu DNI de 8 dígitos para la boleta' : 'Ingresa el RUC de 11 dígitos para la factura'); return;
+    }
+    if (receipt.name.trim().length < 2) { setError(receipt.type === 'boleta' ? 'Ingresa tu nombre completo' : 'Ingresa la razón social'); return; }
     setBusy(order.id); setError('');
     try {
       const paymentProof = await uploadImage(file, 'voucher', token);
       setBusy(null);
-      await act(order, 'pay', { paymentMethod: method, paymentProof });
-      setVouchers(previous => ({ ...previous, [order.id]: undefined }));
+      // Si se rechaza (p. ej. RUC inválido) se conserva el archivo elegido para corregir y reenviar.
+      if (await act(order, 'pay', { paymentMethod: method, paymentProof,
+        billingType: receipt.type, billingDocument: receipt.document.trim(), billingName: receipt.name.trim() })) {
+        setVouchers(previous => ({ ...previous, [order.id]: undefined }));
+      }
     } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo subir el voucher'); setBusy(null); }
   };
 
@@ -184,7 +198,19 @@ export default function PedidosPage() {
                 {order.paymentProof && (
                   <p className="text-sm">
                     Pago por {order.paymentMethod ? PAYMENT_LABEL[order.paymentMethod] : '—'} ·{' '}
-                    <button type="button" onClick={() => openVoucher(order)} className="text-primary font-semibold hover:underline">Ver voucher</button>
+                    <button type="button" onClick={() => openPrivate(order, 'voucher')} className="text-primary font-semibold hover:underline">Ver voucher</button>
+                  </p>
+                )}
+
+                {order.status === 'COMPLETED' && order.billingType && (
+                  <p className="text-sm">
+                    {order.billingType === 'factura' ? 'Factura' : 'Boleta'} electrónica
+                    {order.invoiceNumber || order.invoiceId ? (
+                      <>{order.invoiceNumber ? ` ${order.invoiceNumber}` : ''} ·{' '}
+                        <button type="button" onClick={() => openPrivate(order, 'invoice')} className="text-primary font-semibold hover:underline">Ver comprobante</button></>
+                    ) : order.invoiceError
+                      ? <span className="text-red-600">: no se pudo emitir ({order.invoiceError})</span>
+                      : <span className="text-on-surface-variant">: en emisión, recarga en unos segundos</span>}
                   </p>
                 )}
 
@@ -221,6 +247,26 @@ export default function PedidosPage() {
                 {!isSeller && order.status === 'ACCEPTED' && (
                   <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 space-y-2">
                     <p className="text-sm font-semibold text-on-surface">¡El vendedor aceptó! Paga S/ {order.total} y sube tu voucher.</p>
+                    <fieldset className="flex flex-wrap gap-2 items-center">
+                      <legend className="sr-only">Comprobante electrónico</legend>
+                      <label htmlFor={`billing-type-${order.id}`} className="sr-only">Tipo de comprobante</label>
+                      <select id={`billing-type-${order.id}`} value={billingOf(order.id).type}
+                        onChange={(e) => setBillingField(order.id, 'type', e.target.value)}
+                        className="h-9 px-2 rounded-lg border border-surface-container bg-surface-container-lowest text-sm">
+                        <option value="boleta">Boleta (DNI)</option>
+                        <option value="factura">Factura (RUC)</option>
+                      </select>
+                      <label htmlFor={`billing-doc-${order.id}`} className="sr-only">{billingOf(order.id).type === 'factura' ? 'RUC' : 'DNI'}</label>
+                      <input id={`billing-doc-${order.id}`} inputMode="numeric" maxLength={billingOf(order.id).type === 'factura' ? 11 : 8}
+                        placeholder={billingOf(order.id).type === 'factura' ? 'RUC' : 'DNI'} value={billingOf(order.id).document}
+                        onChange={(e) => setBillingField(order.id, 'document', e.target.value.replace(/\D/g, ''))}
+                        className="w-32 h-9 px-3 rounded-lg border border-surface-container bg-surface-container-lowest text-sm" />
+                      <label htmlFor={`billing-name-${order.id}`} className="sr-only">{billingOf(order.id).type === 'factura' ? 'Razón social' : 'Nombre completo'}</label>
+                      <input id={`billing-name-${order.id}`} maxLength={200}
+                        placeholder={billingOf(order.id).type === 'factura' ? 'Razón social' : 'Nombre completo'} value={billingOf(order.id).name}
+                        onChange={(e) => setBillingField(order.id, 'name', e.target.value)}
+                        className="flex-1 min-w-[180px] h-9 px-3 rounded-lg border border-surface-container bg-surface-container-lowest text-sm" />
+                    </fieldset>
                     <div className="flex flex-wrap gap-2 items-center">
                       <label htmlFor={`method-${order.id}`} className="sr-only">Método de pago</label>
                       <select id={`method-${order.id}`} value={methods[order.id] || ''}

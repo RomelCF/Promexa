@@ -29,6 +29,12 @@ export interface Order {
   sellerNote: string | null;
   paymentMethod: PaymentMethod | null;
   paymentProof: string | null;
+  billingType?: 'boleta' | 'factura' | null;
+  billingDocument?: string | null;
+  billingName?: string | null;
+  invoiceId?: string | null;
+  invoiceNumber?: string | null;
+  invoiceError?: string | null;
   createdAt: string;
   firstContactAt?: string;
   buyer?: Party;

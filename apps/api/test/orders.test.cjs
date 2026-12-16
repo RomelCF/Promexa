@@ -17,7 +17,7 @@ function fixture(realtime, storage) {
     category: 'Moda', deliveryOptions: ['pickup', 'shipping'], preparationTimeMinutes: 15,
     seller: { businessAddress: 'Av. Lima 123, Lima', businessLatitude: -12.1, businessLongitude: -77.1 },
   }];
-  const orders = [], messages = [];
+  const orders = [], messages = [], outbox = [];
   const routeEstimator = {
     estimate: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
     estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
@@ -26,6 +26,7 @@ function fixture(realtime, storage) {
     v && typeof v === 'object' && !(v instanceof Date) ? ('in' in v ? v.in.includes(row[k]) : true) : row[k] === v);
   const prisma = {
     $transaction: async fn => fn(prisma),
+    notificationOutbox: { create: async ({ data }) => { outbox.push(data); return data; } },
     user: { findUnique: async ({ where }) => (users[where.id] ? { profileType: users[where.id] } : null) },
     product: { findFirst: async ({ where }) => products.find(p => p.id === where.id) || null },
     order: {
@@ -51,7 +52,7 @@ function fixture(realtime, storage) {
       },
     },
   };
-  return { service: new OrdersService(prisma, routeEstimator, realtime, storage), orders, messages, products };
+  return { service: new OrdersService(prisma, routeEstimator, realtime, storage), orders, messages, products, outbox };
 }
 
 const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
@@ -181,4 +182,27 @@ test('el voucher solo lo ven el comprador y el vendedor; la ruta pública no lo 
   const controller = new StorageController({ read: async () => 'publica' });
   assert.throws(() => controller.read('voucher', 'ana', '123e4567-e89b-12d3-a456-426614174000.webp'), e => e.status === 404);
   assert.equal(await controller.read('avatar', 'ana', '123e4567-e89b-12d3-a456-426614174000.webp'), 'publica');
+});
+
+test('boleta/factura se indican al pagar y al completar se encola el comprobante', async () => {
+  process.env.FLOWFACTURE_URL = 'https://ff.test'; process.env.FLOWFACTURE_API_KEY = 'ff_test';
+  try {
+    const f = fixture();
+    const order = await f.service.create('ana', { productId: 'polo', ...pickup });
+    await f.service.act('tienda', order.id, 'accept', {});
+    const pay = extra => f.service.act('ana', order.id, 'pay', { paymentMethod: 'YAPE', paymentProof: VOUCHER('ana'), ...extra });
+    await assert.rejects(pay({ billingType: 'factura', billingDocument: '20999900013', billingName: 'Empresa' }), e => e.status === 400);
+    await pay({ billingType: 'factura', billingDocument: '20999900012', billingName: 'Empresa SAC' });
+    assert.equal(f.orders[0].billingDocument, '20999900012');
+    await f.service.act('tienda', order.id, 'complete', {});
+    assert.deepEqual(f.outbox, [{ type: 'order.completed.v1', payload: { orderId: order.id } }]);
+
+    // Sin datos de comprobante, o sin key configurada, no se encola nada.
+    const g = fixture();
+    const other = await g.service.create('ana', { productId: 'polo', ...pickup });
+    await g.service.act('tienda', other.id, 'accept', {});
+    await g.service.act('ana', other.id, 'pay', { paymentMethod: 'YAPE', paymentProof: VOUCHER('ana') });
+    await g.service.act('tienda', other.id, 'complete', {});
+    assert.equal(g.outbox.length, 0);
+  } finally { delete process.env.FLOWFACTURE_URL; delete process.env.FLOWFACTURE_API_KEY; }
 });
