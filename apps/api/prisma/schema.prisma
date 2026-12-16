@@ -51,6 +51,8 @@ model User {
   recommendationCandidates RecommendationImpression[] @relation("RecommendationCandidate")
   posts                  Post[]       @relation("UserPosts")
   products               Product[]    @relation("UserProducts")
+  reportsFiled           Report[]     @relation("ReportsFiled")
+  reportsResolved        Report[]     @relation("ReportsResolved")
   notificationsReceived  Notification[] @relation("UserNotifications")
   notificationsTriggered Notification[] @relation("ActorNotifications")
   dailyAccesses          DailyUserAccess[]
@@ -364,4 +366,37 @@ model Order {
   @@index([buyerId, createdAt])
   @@index([productId, status])
   @@map("orders")
+}
+
+enum ReportTarget {
+  post
+  product
+}
+
+enum ReportStatus {
+  PENDING
+  DISMISSED
+  REMOVED
+}
+
+/// Denuncia de un usuario sobre una publicación o un producto. Sin FK al contenido: si se elimina, el historial queda.
+model Report {
+  id           String       @id @default(uuid())
+  reporterId   String
+  targetType   ReportTarget
+  targetId     String
+  reason       String       @db.VarChar(100)
+  details      String?      @db.VarChar(500)
+  status       ReportStatus @default(PENDING)
+  createdAt    DateTime     @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+
+  reporter   User  @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolvedBy User? @relation("ReportsResolved", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@map("reports")
 }

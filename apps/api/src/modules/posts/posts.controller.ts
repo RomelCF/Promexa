@@ -15,11 +15,12 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PostsService } from './posts.service';
+import { ReportsService } from '../reports/reports.service';
 
 @Controller('posts')
 @UseGuards(JwtAuthGuard)
 export class PostsController {
-  constructor(private readonly postsService: PostsService) {}
+  constructor(private readonly postsService: PostsService, private readonly reports: ReportsService) {}
 
   @Get()
   findAll(@Query('category') category?: string) {
@@ -73,15 +74,16 @@ export class PostsController {
     @Param('id') id: string,
     @Body() body: { reason: string; details?: string }
   ) {
-    if (!body?.reason?.trim()) {
+    if (typeof body?.reason !== 'string' || !body.reason.trim() || (body.details !== undefined && typeof body.details !== 'string')) {
       throw new BadRequestException('Debes indicar un motivo de denuncia');
     }
     const userId = req.user.userId || req.user.id;
-    return this.postsService.report(
-      id,
+    return this.reports.create(
       userId,
-      body.reason.trim(),
-      body.details?.trim()
+      'post',
+      id,
+      body.reason.trim().slice(0, 100),
+      body.details?.trim().slice(0, 500)
     );
   }
 

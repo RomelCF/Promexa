@@ -9,6 +9,7 @@ import { uploadImage } from '@/lib/upload-image';
 import { useAuth } from '@/lib/auth-context';
 import { Order, ordersRequest, purchasesLabel } from '@/lib/orders';
 import { reverseGeocodeLocation } from '@/lib/location';
+import { REPORT_REASONS, reportContent } from '@/lib/reports';
 import LocationPicker from '@/components/location/LocationPicker';
 import { ReviewRatingPicker, ReviewStars } from '@/components/marketplace/ReviewStars';
 
@@ -186,6 +187,9 @@ function MarketplaceContent() {
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // null = formulario de denuncia cerrado; si no, el motivo elegido.
+  const [productReport, setProductReport] = useState<string | null>(null);
+  const [reportingProduct, setReportingProduct] = useState(false);
   const [orderQuantity, setOrderQuantity] = useState(1);
   const [orderNote, setOrderNote] = useState('');
   const [orderDeliveryMethod, setOrderDeliveryMethod] = useState<'pickup' | 'shipping' | ''>('');
@@ -393,6 +397,7 @@ function MarketplaceContent() {
     setDeliveryLocationMessage('');
     deliveryLookupId.current += 1;
     setOrderError('');
+    setProductReport(null);
   }, [selectedProduct?.id]);
 
   const handleDeliveryPointSelect = async (latitude: number, longitude: number) => {
@@ -1517,6 +1522,33 @@ function MarketplaceContent() {
                       showToast('Enlace del producto copiado');
                     } catch { showToast('No se pudo copiar el enlace'); }
                   }}>Compartir producto</button>
+
+                {user && selectedProduct.sellerId !== user.id && (productReport === null ? (
+                  <button type="button" className="text-sm text-on-surface-variant hover:underline self-start"
+                    onClick={() => setProductReport(REPORT_REASONS[0])}>Denunciar producto</button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="product-report-reason" className="sr-only">Motivo de la denuncia</label>
+                    <select id="product-report-reason" value={productReport} onChange={e => setProductReport(e.target.value)}
+                      className="h-9 rounded-lg border border-surface-container bg-surface-container-low px-2 text-sm">
+                      {REPORT_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}
+                    </select>
+                    <button type="button" disabled={reportingProduct}
+                      className="h-9 px-3 rounded-lg bg-error text-on-error text-sm font-semibold disabled:opacity-60"
+                      onClick={async () => {
+                        setReportingProduct(true);
+                        try {
+                          await reportContent(token, 'product', selectedProduct.id, productReport);
+                          setProductReport(null);
+                          showToast('Gracias. Tu denuncia fue enviada para revisión.');
+                        } catch (e) {
+                          showToast(e instanceof Error ? e.message : 'No se pudo enviar la denuncia');
+                        } finally { setReportingProduct(false); }
+                      }}>{reportingProduct ? 'Enviando…' : 'Enviar denuncia'}</button>
+                    <button type="button" className="h-9 px-3 text-sm text-on-surface-variant hover:underline"
+                      onClick={() => setProductReport(null)}>Cancelar</button>
+                  </div>
+                ))}
 
                 <div className="flex flex-wrap gap-2">
                   <button

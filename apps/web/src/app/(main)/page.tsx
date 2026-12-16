@@ -9,6 +9,7 @@ import ImagePicker from '@/components/profile/ImagePicker';
 import { uploadImage } from '@/lib/upload-image';
 import UserAvatar from '@/components/profile/UserAvatar';
 import { useAuth } from '@/lib/auth-context';
+import { reportContent } from '@/lib/reports';
 
 export interface UserProfileModalData {
   id?: string;
@@ -609,24 +610,13 @@ export default function HomePage() {
     setIsSubmittingReport(true);
 
     try {
-      const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
-      await fetch(`${backendUrl}/posts/${reportingPost.id}/report`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          reason: reportReason,
-          details: reportDetails,
-        }),
-      });
+      await reportContent(token, 'post', reportingPost.id, reportReason, reportDetails);
+      showToast('Gracias. Tu denuncia ha sido enviada para revisión.');
     } catch (error) {
-      console.error('Error sending report:', error);
+      showToast(error instanceof Error ? error.message : 'No se pudo enviar la denuncia');
     } finally {
       setIsSubmittingReport(false);
       setReportingPost(null);
-      showToast('Gracias. Tu denuncia ha sido enviada para revisión.');
     }
   };
 

@@ -324,20 +324,6 @@ export class PostsService {
     return { success: true, id: postId };
   }
 
-  async report(
-    postId: string,
-    userId: string,
-    reason: string,
-    details?: string,
-  ): Promise<{ success: boolean; message: string }> {
-    const post = await this.prisma.post.findUnique({ where: { id: postId } });
-    if (!post) throw new NotFoundException('Publicacion no encontrada');
-
-    new JsonLogger().log({ event: 'post_reported', postId, userId, reason, details: details || 'Sin detalles adicionales' });
-
-    return { success: true, message: 'Denuncia registrada exitosamente para revision' };
-  }
-
   async toggleLike(postId: string): Promise<{ liked: boolean; likes: number }> {
     const post = await this.prisma.post.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('Post not found');
