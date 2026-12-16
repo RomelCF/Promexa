@@ -17,7 +17,7 @@ graph TD
     end
 
     subgraph "Internal Intelligence"
-        ML["ML Service (Python / Scikit-learn / Pandas)"]
+        ML["ML Service (Python / FastAPI / Scikit-learn)"]
     end
 
     subgraph "Data & Persistence Layer"
@@ -63,22 +63,24 @@ Promexa/
 │   │   │   ├── websockets/           # Gateways y socket adapters en tiempo real
 │   │   │   └── modules/
 │   │   │       ├── auth/             # Autenticación y JWT
-│   │   │       ├── users/            # Gestión de usuarios y perfiles
-│   │   │       ├── posts/            # Feed social, comentarios y reacciones
-│   │   │       ├── marketplace/      # Productos, categorías y transacciones
-│   │   │       ├── chat/             # Mensajería instantánea y salas
-│   │   │       ├── notifications/    # Notificaciones en tiempo real
-│   │   │       ├── storage/          # Integración con Amazon S3
-│   │   │       └── recommendation-client/ # Cliente hacia el ML Service
+│   │   │       ├── users/            # Usuarios, perfiles, amistades y seguidores
+│   │   │       ├── friend-requests/  # Solicitudes de amistad (State + Clean Architecture)
+│   │   │       ├── posts/            # Feed social, comentarios, me gusta y guardados por usuario
+│   │   │       ├── marketplace/      # Productos, reseñas, favoritos y métricas de interés
+│   │   │       ├── orders/           # Pedidos directos con voucher privado y ruta estimada
+│   │   │       ├── reports/          # Denuncias de contenido y bandeja de moderación
+│   │   │       ├── chat/             # Mensajería en tiempo real (Socket.IO)
+│   │   │       ├── outbox/           # Transactional Outbox para notificaciones
+│   │   │       ├── recommendations/  # Cliente del ML Service, grafo Neo4j y circuit breaker
+│   │   │       ├── analytics/        # Métricas de la intranet admin
+│   │   │       └── storage/          # Imágenes en disco local o S3/MinIO
 │   │   └── test/                     # Tests unitarios y de integración
 │   │
 │   └── ml-service/                   # Servicio de Recomendaciones (Python)
 │       ├── app/
-│       │   ├── api/                  # Endpoints FastAPI
-│       │   ├── core/                 # Configuración y seguridad interna
-│       │   ├── models/               # Modelos Scikit-learn
-│       │   ├── pipelines/            # Pipelines de datos con Pandas
-│       │   └── services/             # Lógica de cálculo de recomendaciones
+│       │   ├── main.py               # Endpoints FastAPI y ranking de recomendaciones
+│       │   ├── model_training.py     # Entrenamiento con las decisiones registradas (scikit-learn)
+│       │   └── observability.py      # Trazas y métricas OpenTelemetry
 │       ├── tests/                    # Tests de modelos y endpoints
 │       └── requirements.txt          # Dependencias Python
 │
@@ -92,11 +94,11 @@ Promexa/
 │
 ├── .github/
 │   └── workflows/                    # Pipelines de CI/CD (GitHub Actions)
-│       └── ci.yml
+│       ├── ci.yml
+│       └── cd.yml
 │
 ├── docs/
-│   ├── architecture/
-│   │   └── ARCHITECTURE.md           # Documento técnico: diagramas, modelo de datos, decisiones
+│   ├── architecture/                 # ARCHITECTURE.md, pedidos, outbox, solicitudes de amistad
 │   ├── images.md                     # Guía de configuración de almacenamiento de imágenes
 │   └── team-setup.md                 # Guía de configuración para nuevos desarrolladores
 │
