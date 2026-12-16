@@ -27,7 +27,7 @@ test('RUC con dígito verificador de SUNAT y datos de boleta/factura', () => {
 });
 
 test('emite por la API con key, idempotencia por pedido y factura F001 con RUC', async () => {
-  const result = await issueInvoice(order, reply(201, { id: 'c9', serie: 'F001', correlativo: 7 }));
+  const result = await issueInvoice(order, reply(201, { id: 'c9', serie: 'F001', numero: 7, estado: 'ACEPTADO' }));
   assert.deepEqual(result, { invoiceId: 'c9', invoiceNumber: 'F001-7', invoiceError: null });
   assert.equal(reply.last.url, 'https://ff.test/api/v1/comprobantes/libre');
   assert.equal(reply.last.init.headers['X-API-Key'], 'ff_test');

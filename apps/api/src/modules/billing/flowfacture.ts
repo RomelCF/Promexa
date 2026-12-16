@@ -62,8 +62,9 @@ export async function issueInvoice(order: InvoiceOrder, fetchImpl: typeof fetch 
   const body = await res.json().catch(() => ({}));
   if (res.ok) {
     if (body?.id == null) return { invoiceError: 'FlowFacture no devolvió el comprobante' };
-    const number = body.numero_completo ?? (body.serie && body.correlativo != null ? `${body.serie}-${body.correlativo}` : body.numero);
-    return { invoiceId: String(body.id), invoiceNumber: number ? String(number).slice(0, 30) : null, invoiceError: null };
+    // Respuesta real: { id, serie: 'F001', numero: 1, estado: 'ACEPTADO', ... }
+    const number = body.serie && body.numero != null ? `${body.serie}-${body.numero}` : null;
+    return { invoiceId: String(body.id), invoiceNumber: number?.slice(0, 30) ?? null, invoiceError: null };
   }
   // Datos rechazados (DNI/RUC, montos): reintentar no lo arregla; se guarda el motivo para mostrarlo.
   if ([400, 409, 422].includes(res.status)) return { invoiceError: String(body?.error || `Error ${res.status}`).slice(0, 300) };
