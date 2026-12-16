@@ -4,7 +4,7 @@
 
 El repositorio contiene el codigo, package.json y lockfiles, esquema de Prisma, SQL de actualizaciones y documentacion. Git no comparte .env, node_modules, el volumen PostgreSQL de Docker ni apps/api/uploads. Los respaldos se guardan en backups/, que esta excluido de Git.
 
-Prisma es el ORM entre NestJS y PostgreSQL. schema.prisma define usuarios, amistades, posts, productos y mensajes; prisma generate genera el cliente tipado para consultas y escrituras. Prisma no es una segunda base de datos. prisma db push crea o sincroniza la estructura, no copia registros de otra computadora. Actualmente no hay un historial completo de migraciones Prisma: en desarrollo se usa db push. El SQL en prisma/sql agrega la clave de idempotencia. seed.ts no genera usuarios ni productos ficticios.
+Prisma es el ORM entre NestJS y PostgreSQL. schema.prisma define usuarios, amistades, posts, productos y mensajes; prisma generate genera el cliente tipado para consultas y escrituras. Prisma no es una segunda base de datos. La estructura se crea y actualiza **solo con migraciones** (`apps/api/prisma/migrations`) aplicadas con `npx prisma migrate deploy`; el CI hace lo mismo sobre un PostgreSQL vacío. No usar `prisma db push`: cambia tablas sin registrar el historial (`_prisma_migrations`) y después `migrate deploy` falla o deja la base desalineada. Las migraciones no copian registros de otra computadora. `prisma/sql` es un script antiguo ya incluido en la migración inicial. seed.ts no genera usuarios ni productos ficticios; al arrancar, la API crea o restablece la cuenta `adminpromexa` (ver `ensureAdminAccount` en `users.service.ts`).
 
 Los datos PostgreSQL estan en el volumen nombrado promexa_postgres_data, montado dentro del contenedor en /var/lib/postgresql/data. La imagen postgres:16-alpine contiene el motor, no los registros. Una computadora nueva obtiene un volumen vacio aunque use el mismo nombre.
 
@@ -39,7 +39,7 @@ Elegir una de las dos opciones siguientes.
 Desde apps/api:
 
 ```powershell
-npx prisma db push
+npx prisma migrate deploy
 npm run start:dev
 ```
 
@@ -47,7 +47,7 @@ No aparecen usuarios ni publicaciones del otro desarrollador. Registrar cuentas 
 
 ### Opcion B: copia de los datos existentes
 
-El desarrollador original exporta los datos como se indica abajo. El receptor restaura el respaldo en una base VACIA antes de ejecutar db push. El dump completo ya incluye la estructura de tablas; si se crean previamente con db push, la restauracion puede encontrar tablas duplicadas. No usar opciones --clean, reinicios de base ni docker compose down -v para intentar corregir conflictos sobre datos que se quieran conservar.
+El desarrollador original exporta los datos como se indica abajo. El receptor restaura el respaldo en una base VACIA y despues ejecuta `npx prisma migrate deploy`. El dump completo ya incluye la estructura y el historial `_prisma_migrations`; migrate deploy solo aplica las migraciones que falten. Si se crean las tablas antes de restaurar, la restauracion encuentra tablas duplicadas. No usar opciones --clean, reinicios de base ni docker compose down -v para intentar corregir conflictos sobre datos que se quieran conservar.
 
 Desde la raiz del repositorio, con el archivo recibido en backups/promexa.dump:
 
@@ -62,6 +62,7 @@ Desde apps/api, despues de restaurar:
 
 ```powershell
 npx prisma generate
+npx prisma migrate deploy
 npm run start:dev
 ```
 
@@ -83,6 +84,35 @@ API_URL=http://localhost:3001/api/v1
 NEXT_PUBLIC_API_URL=http://localhost:3001/api/v1
 NEXT_PUBLIC_WS_URL=http://localhost:3001
 ```
+
+## Actualizar despues de cada git pull
+
+Cada vez que se trae codigo nuevo, desde la raiz:
+
+```powershell
+git pull
+docker compose up -d postgres redis neo4j
+
+Set-Location apps/api
+npm ci
+npx prisma generate
+npx prisma migrate deploy   # aplica solo las migraciones nuevas; no borra datos que no toque la migracion
+npm run build
+
+Set-Location ../web
+npm ci
+npm run build
+```
+
+Antes de aplicar migraciones sobre datos que importan, sacar un respaldo (ver "Exportar los datos originales"). Leer la bitacora mas reciente en `docs/BITACORA_*.md`: indica que migraciones trae cada cambio y si alguna modifica datos. Por ejemplo, `20261216130000_per_user_likes_bookmarks` elimina las marcas globales de like/guardado (el total de likes se conserva).
+
+Si `migrate deploy` responde **P3005** ("The database schema is not empty"), esa base se creo con `db push` y no tiene historial. No forzar nada: respaldarla y restaurar un dump de una base con historial (Opcion B), o crear una base vacia (Opcion A).
+
+### Publicar una version (CI/CD)
+
+1. Hacer push a `main`. `Promexa CI` (6 jobs) compila, prueba y aplica todas las migraciones en un PostgreSQL efimero.
+2. Si CI queda en verde, `Promexa CD` publica las imagenes `api`, `web` y `ml-service` en `ghcr.io`.
+3. En el servidor donde se despliegue: tomar las imagenes nuevas, ejecutar `npx prisma migrate deploy` contra la base de ese entorno **antes** de arrancar la API nueva y luego reiniciar los contenedores. No hay despliegue automatico a un servidor; `infra/aws/README.md` describe el objetivo en AWS.
 
 ## Exportar los datos originales
 
@@ -130,7 +160,7 @@ Con S3 o MinIO se necesitan tambien los objetos y acceso al bucket correspondien
 - Historial de chat durable, presencia real, varias pestanas, reconexion y envios idempotentes.
 - Redis para coordinar varias instancias cuando REDIS_WS_ENABLED=true; para una instancia puede quedar false.
 
-Los likes, comentarios y favoritos de algunas pantallas todavia tienen comportamiento local; no todos son persistencia completa por usuario. El cambio de clave aun no verifica correo ni revoca todas las sesiones. Revisar docs/profile-security.md, docs/images.md, docs/marketplace.md y docs/realtime.md para limites y pendientes.
+Likes y guardados de publicaciones, favoritos de productos, reseñas, denuncias, pedidos y sanciones de cuentas se guardan por usuario en PostgreSQL. No hay recuperacion de contraseña por correo. El cambio de clave aun no verifica correo ni revoca todas las sesiones. Revisar docs/profile-security.md, docs/images.md, docs/marketplace.md y docs/realtime.md para limites y pendientes.
 
 ## Preparar commit y push
 

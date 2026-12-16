@@ -129,6 +129,15 @@ docker-compose up -d postgres redis neo4j
 - **Neo4j Browser UI**: `http://localhost:7474` (Bolt: `localhost:7687`). Se activa con `NEO4J_ENABLED=true`; si está apagado o falla, las recomendaciones se calculan en PostgreSQL.
 - **Redis**: `localhost:6379`
 
+### 3. Crear las tablas y arrancar
+
+```bash
+cd apps/api && npm ci && npx prisma generate && npx prisma migrate deploy && npm run start:dev
+cd apps/web && npm ci && npm run dev
+```
+
+Después de cada `git pull`, repetir `npx prisma migrate deploy` en `apps/api`. No usar `prisma db push`. Pasos completos, respaldos y publicación de versiones: [guía del equipo](docs/team-setup.md).
+
 ---
 
 ## Imágenes de perfil y posts
