@@ -1,0 +1,65 @@
+# Despliegue de la API y el ml-service en Render (plan gratuito). La web va en Vercel.
+# Pasos y valores de cada variable: docs/deployment.md
+envVarGroups:
+  - name: promexa-shared
+    envVars:
+      - key: ML_INTERNAL_API_KEY
+        generateValue: true
+
+services:
+  - type: web
+    name: promexa-api
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - fromGroup: promexa-shared
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL          # Supabase, "Session pooler" (Render gratuito no tiene IPv6)
+        sync: false
+      - key: PUBLIC_API_URL        # https://<servicio>.onrender.com/api/v1
+        sync: false
+      - key: CORS_ORIGIN           # https://<proyecto>.vercel.app
+        sync: false
+      - key: ML_SERVICE_URL        # https://<servicio-ml>.onrender.com
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: FLOWFACTURE_URL
+        value: https://flowfacture-api.fly.dev
+      - key: FLOWFACTURE_API_KEY
+        sync: false
+      - key: NEO4J_ENABLED         # sin Neo4j en producción: las recomendaciones usan PostgreSQL
+        value: "false"
+      - key: REDIS_WS_ENABLED      # una sola instancia: el chat no necesita Redis
+        value: "false"
+      - key: STORAGE_DRIVER        # imágenes en Supabase Storage (S3); el disco de Render gratuito se borra
+        value: s3
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_S3_ENDPOINT
+        sync: false
+      - key: AWS_S3_BUCKET_NAME
+        value: promexa
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+
+  - type: web
+    name: promexa-ml
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: apps/ml-service
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: promexa-shared
+      - key: DATABASE_URL          # la misma base que la API
+        sync: false

@@ -160,6 +160,10 @@ La implementación de State y Clean Architecture para solicitudes de amistad se 
 
 Ver la [matriz de permisos personales y comerciales](docs/permissions.md).
 
+## Despliegue
+
+Web en Vercel, API y ml-service en Render (`render.yaml`), PostgreSQL e imágenes en Supabase, todo en planes gratuitos. Ver [guía de despliegue](docs/deployment.md).
+
 ## Pedidos y facturación electrónica
 
 Los pedidos directos (solicitud, pago con voucher privado, confirmación y calificación) emiten una boleta o factura electrónica en **FlowFacture**, el sistema de facturación de otro equipo, mediante el outbox con reintentos e idempotencia. Ver [facturación](docs/billing-flowfacture.md). La cuenta `adminpromexa` toma su clave de `ADMIN_PASSWORD` en el `.env`.

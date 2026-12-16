@@ -32,4 +32,5 @@ COPY --from=builder /app/dist ./dist
 
 EXPOSE 3001
 
-CMD ["node", "dist/src/main.js"]
+# Aplica las migraciones pendientes antes de arrancar (idempotente).
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/src/main.js"]
