@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Request, UploadedFile, UseGuards, UseInterceptors, Header } from '@nestjs/common';
+import { Controller, Get, Post, Param, Request, UploadedFile, UseGuards, UseInterceptors, Header, NotFoundException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { StorageService } from './storage.service';
@@ -16,6 +16,8 @@ export class StorageController {
   @Header('Cache-Control', 'public, max-age=31536000, immutable')
   @Header('X-Content-Type-Options', 'nosniff')
   read(@Param('purpose') purpose: string, @Param('userId') userId: string, @Param('file') file: string) {
+    // Los vouchers son privados: solo se sirven por GET /orders/:id/voucher al comprador o al vendedor.
+    if (purpose === 'voucher') throw new NotFoundException('Imagen no disponible');
     return this.storage.read(purpose, userId, file);
   }
 }

@@ -62,4 +62,4 @@ El punto de integración es la transición a **`COMPLETED`**: en ese momento el 
 ## Pendiente
 
 - Calificación del vendedor después de `COMPLETED`.
-- El voucher se sirve por una URL pública no adivinable (UUID). Si se exige privacidad estricta, la lectura debería requerir sesión de comprador o vendedor.
+- El voucher es privado: la ruta pública `/storage/images/voucher/...` responde 404 y la imagen solo se obtiene con `GET /orders/:id/voucher`, con sesión del comprador o del vendedor del pedido.

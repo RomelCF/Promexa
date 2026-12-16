@@ -9,7 +9,7 @@ const { OrdersService } = require('../src/modules/orders/orders.service');
 
 const VOUCHER = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}/123e4567-e89b-12d3-a456-426614174000.webp`;
 
-function fixture(realtime) {
+function fixture(realtime, storage) {
   delete process.env.PUBLIC_API_URL; delete process.env.API_PORT;
   const users = { ana: 'personal', beto: 'personal', tienda: 'business' };
   const products = [{
@@ -51,7 +51,7 @@ function fixture(realtime) {
       },
     },
   };
-  return { service: new OrdersService(prisma, routeEstimator, realtime), orders, messages, products };
+  return { service: new OrdersService(prisma, routeEstimator, realtime, storage), orders, messages, products };
 }
 
 const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
@@ -162,4 +162,23 @@ test('los mensajes automáticos del pedido se entregan en tiempo real', async ()
   await f.service.act('tienda', order.id, 'accept', {});
   assert.deepEqual(delivered.map(m => [m.senderId, m.recipientId]), [['ana', 'tienda'], ['tienda', 'ana']]);
   assert.match(delivered[1].text, /Aceptó tu solicitud/);
+});
+
+test('el voucher solo lo ven el comprador y el vendedor; la ruta pública no lo sirve', async () => {
+  const reads = [];
+  const f = fixture(undefined, { read: async (...args) => { reads.push(args); return 'imagen'; } });
+  const order = await f.service.create('ana', { productId: 'polo', quantity: 1, deliveryMethod: 'shipping',
+    deliveryAddress: 'Jr. Lima 456, Lima', deliveryLatitude: -12.05, deliveryLongitude: -77.03 });
+  await assert.rejects(f.service.voucher('ana', order.id), e => e.status === 404);
+  await f.service.act('tienda', order.id, 'accept', {});
+  await f.service.act('ana', order.id, 'pay', { paymentMethod: 'yape', paymentProof: VOUCHER('ana') });
+  assert.equal(await f.service.voucher('tienda', order.id), 'imagen');
+  assert.equal(await f.service.voucher('ana', order.id), 'imagen');
+  assert.deepEqual(reads[0], ['voucher', 'ana', '123e4567-e89b-12d3-a456-426614174000.webp']);
+  await assert.rejects(f.service.voucher('beto', order.id), e => e.status === 404);
+
+  const { StorageController } = require('../src/modules/storage/storage.controller');
+  const controller = new StorageController({ read: async () => 'publica' });
+  assert.throws(() => controller.read('voucher', 'ana', '123e4567-e89b-12d3-a456-426614174000.webp'), e => e.status === 404);
+  assert.equal(await controller.read('avatar', 'ana', '123e4567-e89b-12d3-a456-426614174000.webp'), 'publica');
 });

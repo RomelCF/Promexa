@@ -17,7 +17,6 @@ export class StorageService {
       forcePathStyle: Boolean(this.config.get<string>('AWS_S3_ENDPOINT')?.trim()),
     });
   }
-  // shortcut: los vouchers se leen por URL pública no adivinable (UUID); si se exige privacidad, pedir sesión de comprador o vendedor.
   private validateKey(purpose: string, userId: string, file: string) {
     if (!['avatar', 'post', 'cover', 'voucher'].includes(purpose) || !/^[a-zA-Z0-9_-]{1,100}$/.test(userId)
       || !/^[a-f0-9-]{36}\.webp$/.test(file)) throw new NotFoundException();

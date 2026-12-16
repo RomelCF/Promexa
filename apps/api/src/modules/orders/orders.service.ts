@@ -5,6 +5,7 @@ import { CreateOrderDto, OrderActionDto } from './dto/order.dto';
 import { ACTIVE_STATUSES, nextStatus, OrderAction, OrderRole, OrderRuleError, OrderStatus } from './domain/order';
 import { RouteEstimator } from './route-estimator';
 import { ChatGateway } from '../chat/chat.gateway';
+import { StorageService } from '../storage/storage.service';
 
 const party = { select: { id: true, name: true, avatar: true } };
 const METHOD_LABEL = { YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA: 'transferencia' };
@@ -16,7 +17,16 @@ function apiBase() {
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService, private readonly routeEstimator: RouteEstimator,
-    private readonly realtime?: ChatGateway) {}
+    private readonly realtime?: ChatGateway, private readonly storage?: StorageService) {}
+
+  /** Imagen del voucher, solo para el comprador o el vendedor del pedido. */
+  async voucher(userId: string, orderId: string) {
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: { buyerId: true, sellerId: true, paymentProof: true } });
+    if (!order || (order.buyerId !== userId && order.sellerId !== userId)) throw new NotFoundException('Pedido no encontrado');
+    const file = order.paymentProof?.match(/\/storage\/images\/voucher\/[^/]+\/([0-9a-f-]{36}\.webp)$/)?.[1];
+    if (!file) throw new NotFoundException('Este pedido no tiene voucher');
+    return this.storage!.read('voucher', order.buyerId, file);
+  }
 
   private serialize(order: any, firstContactAt?: Date) {
     const unitPrice = new Prisma.Decimal(order.unitPrice);

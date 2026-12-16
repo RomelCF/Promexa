@@ -42,6 +42,23 @@ export default function PedidosPage() {
     finally { setBusy(null); }
   };
 
+  // El voucher es privado: se pide con el token y se abre como blob (un <a href> no puede enviar el token).
+  const openVoucher = async (order: Order) => {
+    const tab = window.open('', '_blank'); // se abre ya, dentro del clic, para que el navegador no la bloquee
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1'}/orders/${order.id}/voucher`, {
+        headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
+      });
+      if (!res.ok) throw new Error('No se pudo abrir el voucher');
+      const url = URL.createObjectURL(await res.blob());
+      if (tab) tab.location.href = url; else window.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      tab?.close();
+      setError(e instanceof Error ? e.message : 'No se pudo abrir el voucher');
+    }
+  };
+
   const pay = async (order: Order) => {
     const file = vouchers[order.id];
     const method = methods[order.id];
@@ -167,7 +184,7 @@ export default function PedidosPage() {
                 {order.paymentProof && (
                   <p className="text-sm">
                     Pago por {order.paymentMethod ? PAYMENT_LABEL[order.paymentMethod] : '—'} ·{' '}
-                    <a href={order.paymentProof} target="_blank" rel="noopener noreferrer" className="text-primary font-semibold hover:underline">Ver voucher</a>
+                    <button type="button" onClick={() => openVoucher(order)} className="text-primary font-semibold hover:underline">Ver voucher</button>
                   </p>
                 )}
 
