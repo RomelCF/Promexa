@@ -160,6 +160,12 @@ La implementación de State y Clean Architecture para solicitudes de amistad se 
 
 Ver la [matriz de permisos personales y comerciales](docs/permissions.md).
 
+## Pedidos y facturación electrónica
+
+Los pedidos directos (solicitud, pago con voucher privado, confirmación y calificación) emiten una boleta o factura electrónica en **FlowFacture**, el sistema de facturación de otro equipo, mediante el outbox con reintentos e idempotencia. Ver [facturación](docs/billing-flowfacture.md). La cuenta `adminpromexa` toma su clave de `ADMIN_PASSWORD` en el `.env`.
+
+Estado del proyecto y trabajo reciente: [bitácora del 16 de diciembre](docs/BITACORA_2026-12-16.md).
+
 ## Vistas de productos
 
 El marketplace incluye [estadisticas privadas de interes para negocios](docs/product-views.md), con visitas unicas, consultas, tasa de consulta, guardados sincronizados y tiempo de primera respuesta. Incluye periodos de 7 y 30 dias y comparacion anterior.
