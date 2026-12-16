@@ -100,6 +100,7 @@ async function main() {
   const prisma = { user: { findUnique: async () => ({ id: 'viewer', profileType: 'personal' }),
       findMany: async ({ where }) => (where.id.in ? candidates.filter(c => where.id.in.includes(c.id)) : []) },
     post: { findMany: async () => [] },
+    recommendationImpression: { createManyAndReturn: async ({ data }) => data.map((d, i) => ({ id: `impression-${i}`, candidateId: d.candidateId })) },
     friendship: { findMany: async ({ where }) => {
       if (where.OR[0].requesterId === 'viewer') return viewerEdges;
       queries++; return where.OR[0].requesterId?.in ? edges : [];

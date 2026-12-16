@@ -28,6 +28,8 @@ CREATE TABLE "recommendation_model_state" (
     CONSTRAINT "recommendation_model_state_pkey" PRIMARY KEY ("id")
 );
 
+ALTER TABLE "friendships" ADD COLUMN "recommendationImpressionId" TEXT;
+
 CREATE UNIQUE INDEX "friendships_recommendation_impression_id_key"
 ON "friendships"("recommendationImpressionId");
 CREATE INDEX "friendships_addresseeId_status_idx"

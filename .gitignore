@@ -64,3 +64,8 @@ backups/
 *.dump
 *.backup
 *.tsbuildinfo
+
+# Material privado de presentaciones
+RESUMEN_PRESENTACION_SEMANA_15.md
+PROMPT_PPT_SEMANA_15.md
+capturas-pc4/
