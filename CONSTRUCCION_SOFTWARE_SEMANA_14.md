@@ -34,6 +34,11 @@ El repositorio ya tenía configurado el pipeline `Promexa CI` en `.github/workfl
   - **`backend-lint-and-test`** (`apps/api`): `npm ci` → `npx prisma generate` → `npm run build` → `npm test`.
   - **`frontend-lint-and-build`** (`apps/web`): `npm ci` → `npm run build` (`next build`).
   - **`ml-lint-and-test`** (`apps/ml-service`): `pip install -r requirements.txt -r requirements-dev.txt` → `python -m py_compile app/main.py` → `python -m pytest tests -q`.
+- **Jobs agregados después (PC3 y semana 15):** el pipeline creció a **seis jobs**:
+  - **`pc3-distributed-smoke`**: levanta NestJS y FastAPI y mide la llamada distribuida con OpenTelemetry (benchmark `pc3-benchmark.cjs`).
+  - **`outbox-postgres-integration`**: PostgreSQL efímero; aplica todas las migraciones (`prisma migrate deploy`) y prueba el outbox con workers concurrentes y los pedidos directos.
+  - **`neo4j-graph-integration`**: Neo4j efímero para la consulta de amigos de amigos.
+  - Las imágenes de PostgreSQL y Neo4j se descargan del espejo público `public.ecr.aws/docker/library/...` porque Docker Hub rechazó descargas anónimas desde los runners (16-dic-2026) y bloqueaba el pipeline sin cambios en el código.
 
 ### 1.2 Pirámide de Pruebas (Unitarias + Integración)
 
@@ -117,5 +122,5 @@ Principios de la Sesión 14 aplicados en este workflow:
 - **Sintaxis YAML de workflows:** validada sobre `.github/workflows/ci.yml` y `.github/workflows/cd.yml`.
 - **ML Service (`apps/ml-service`):** `py -3 -m pytest tests -q` → **27 passed** (14 unitarias + 13 de integración).
 - **Frontend (`apps/web`):** `npm run build` (`next build`) → **exitoso** (33 rutas compiladas).
-- **Backend (`apps/api`):** en la copia local actual, `npm test` dio **47 passed, 1 failed** (por faltar `socket.io-client` en el `node_modules` local) y `npm run build` falló por desfase local del cliente Prisma generado (`dailyUserAccess`/`dailyAccesses`); en CI se resuelve porque ejecuta `npm ci` y `npx prisma generate`.
+- **Backend (`apps/api`):** al 16-dic-2026, `npm run build` exitoso y `npm test` → **124 passed, 0 failed** (20 archivos de prueba). La primera medición de esta semana (47 passed, 1 failed) se debía a `socket.io-client` faltante en el `node_modules` local, ya corregido en `a1b3786`.
 - **Construcción Docker local:** no se ejecutó `docker build` en esta máquina porque el daemon de Docker Desktop no estaba iniciado (`npipe:////./pipe/dockerDesktopLinuxEngine` no disponible). La construcción y publicación de imágenes queda validada en los runners Linux de GitHub Actions al ejecutarse `Promexa CD`.
