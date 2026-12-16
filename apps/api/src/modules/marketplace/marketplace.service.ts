@@ -121,8 +121,13 @@ export class MarketplaceService {
       this.prisma.productReview.aggregate({ where: { productId }, _avg: { rating: true }, _count: { _all: true } }),
       this.prisma.productReview.findUnique({ where: { productId_userId: { productId, userId } } }),
     ]);
+    // "Compra verificada": quien reseña tiene un pedido COMPLETADO de este producto.
+    const verified = new Set((await this.prisma.order.findMany({
+      where: { productId, status: 'COMPLETED', buyerId: { in: rows.map(r => r.userId) } },
+      select: { buyerId: true }, distinct: ['buyerId'],
+    })).map(o => o.buyerId));
     return {
-      reviews: rows.map(({ user, ...review }) => ({ ...review, author: user })),
+      reviews: rows.map(({ user, ...review }) => ({ ...review, author: user, verifiedPurchase: verified.has(review.userId) })),
       averageRating: aggregate._avg.rating,
       total: aggregate._count._all,
       currentReview,

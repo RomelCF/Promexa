@@ -140,6 +140,7 @@ test('review listing includes aggregate rating, author and current user review',
   };
   const service = new MarketplaceService({
     product: { findUnique: async () => product },
+    order: { findMany: async ({ where }) => (where.status === 'COMPLETED' && where.productId === 'product-1' && where.buyerId.in.includes('buyer-1') ? [{ buyerId: 'buyer-1' }] : []) },
     productReview: {
       findMany: async () => [row],
       aggregate: async () => ({ _avg: { rating: 4.5 }, _count: { _all: 1 } }),
@@ -150,6 +151,7 @@ test('review listing includes aggregate rating, author and current user review',
   assert.equal(result.averageRating, 4.5);
   assert.equal(result.total, 1);
   assert.deepEqual(result.reviews[0].author, { id: 'buyer-1', name: 'Buyer', avatar: null });
+  assert.equal(result.reviews[0].verifiedPurchase, true);
   assert.equal(result.currentReview.id, 'review-1');
 });
 

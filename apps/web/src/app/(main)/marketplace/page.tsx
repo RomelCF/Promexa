@@ -42,6 +42,7 @@ type ProductReview = {
   createdAt: string;
   userId?: string;
   author?: { id: string; name: string; avatar?: string | null };
+  verifiedPurchase?: boolean;
 };
 
 type ProductReviewsResponse = {
@@ -234,7 +235,12 @@ function MarketplaceContent() {
     if (!productId || !token) return;
     let active = true;
     requestProducts(`/${encodeURIComponent(productId)}`)
-      .then(product => { if (active) setSelectedProduct(product); })
+      .then(product => {
+        if (!active) return;
+        setSelectedProduct(product);
+        // Desde "Pedidos" → "Calificar": abre directamente el formulario de reseña.
+        if (searchParams?.get('review') === '1') openProductReviews(product.id, true);
+      })
       .catch(() => { if (active) { setSelectedProduct(null); setLoadError('El producto del enlace no esta disponible.'); } });
     return () => { active = false; };
   }, [searchParams, token]);
@@ -1912,7 +1918,14 @@ function MarketplaceContent() {
                       <article key={review.id} className="rounded-xl border border-surface-container p-4 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <p className="font-semibold text-on-surface">{review.author?.name || 'Usuario'}</p>
+                            <p className="font-semibold text-on-surface">
+                              {review.author?.name || 'Usuario'}
+                              {review.verifiedPurchase && (
+                                <span className="ml-2 inline-flex items-center gap-0.5 rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700 align-middle">
+                                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">verified</span>Compra verificada
+                                </span>
+                              )}
+                            </p>
                             <ReviewStars rating={review.rating} />
                           </div>
                           <time className="text-xs text-outline" dateTime={review.createdAt}>

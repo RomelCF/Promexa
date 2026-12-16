@@ -241,6 +241,12 @@ export default function PedidosPage() {
                 {!isSeller && order.status === 'PAID' && (
                   <p className="text-sm text-on-surface-variant">Voucher enviado. El vendedor está validando tu pago.</p>
                 )}
+                {!isSeller && order.status === 'COMPLETED' && order.productId && (
+                  <Link href={`/marketplace?productId=${encodeURIComponent(order.productId)}&review=1`}
+                    className="self-start inline-flex items-center gap-1 h-9 px-4 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-primary/5">
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">star</span>Calificar compra
+                  </Link>
+                )}
               </article>
             );
           })}
