@@ -42,6 +42,13 @@ export interface Post {
   isEdited?: boolean;
 }
 
+
+/** Incluye solo la fila del usuario que mira: así "liked"/"bookmarked" son suyos y no de cualquiera. */
+export const viewerState = (userId: string) => ({
+  likedBy: { where: { userId }, select: { userId: true } },
+  bookmarkedBy: { where: { userId }, select: { userId: true } },
+});
+
 @Injectable()
 export class PostsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -119,7 +126,7 @@ export class PostsService {
     }
   }
 
-  async findAll(category?: string): Promise<Post[]> {
+  async findAll(category: string | undefined, viewerId: string): Promise<Post[]> {
     const where =
       category && category !== 'ml-graph' && category !== 'all'
         ? { category }
@@ -130,6 +137,7 @@ export class PostsService {
       include: {
         author: true,
         comments: { orderBy: { createdAt: 'asc' } },
+        ...viewerState(viewerId),
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -163,8 +171,8 @@ export class PostsService {
             }
           : undefined,
         likes: post.likes,
-        liked: post.liked,
-        bookmarked: post.bookmarked,
+        liked: post.likedBy.length > 0,
+        bookmarked: post.bookmarkedBy.length > 0,
         comments: post.comments.map((c) => this.mapComment(c)),
         createdAt: post.createdAt,
       };
@@ -254,8 +262,8 @@ export class PostsService {
           }
         : undefined,
       likes: newPost.likes,
-      liked: newPost.liked,
-      bookmarked: newPost.bookmarked,
+      liked: false,
+      bookmarked: false,
       comments: [],
       createdAt: newPost.createdAt,
     };
@@ -277,7 +285,7 @@ export class PostsService {
     const updated = await this.prisma.post.update({
       where: { id: postId },
       data: { content, tags: newTags },
-      include: { author: true, comments: { orderBy: { createdAt: 'asc' } } },
+      include: { author: true, comments: { orderBy: { createdAt: 'asc' } }, ...viewerState(userId) },
     });
 
     const visibleTags = (updated.tags || []).filter((t) => t !== '__edited__');
@@ -307,8 +315,8 @@ export class PostsService {
           }
         : undefined,
       likes: updated.likes,
-      liked: updated.liked,
-      bookmarked: updated.bookmarked,
+      liked: updated.likedBy.length > 0,
+      bookmarked: updated.bookmarkedBy.length > 0,
       comments: updated.comments.map((c) => this.mapComment(c)),
       createdAt: updated.createdAt,
     };
@@ -324,32 +332,36 @@ export class PostsService {
     return { success: true, id: postId };
   }
 
-  async toggleLike(postId: string): Promise<{ liked: boolean; likes: number }> {
-    const post = await this.prisma.post.findUnique({ where: { id: postId } });
-    if (!post) throw new NotFoundException('Post not found');
-
-    const newLiked = !post.liked;
-    const updated = await this.prisma.post.update({
-      where: { id: postId },
-      data: {
-        liked: newLiked,
-        likes: newLiked ? post.likes + 1 : Math.max(0, post.likes - 1),
-      },
-    });
-
-    return { liked: updated.liked, likes: updated.likes };
+  async toggleLike(postId: string, userId: string): Promise<{ liked: boolean; likes: number }> {
+    return this.retryOnDoubleClick(() => this.prisma.$transaction(async (tx) => {
+      if (!(await tx.post.findUnique({ where: { id: postId }, select: { id: true } }))) throw new NotFoundException('Post not found');
+      const removed = await tx.postLike.deleteMany({ where: { userId, postId } });
+      if (!removed.count) await tx.postLike.create({ data: { userId, postId } });
+      const updated = await tx.post.update({
+        where: { id: postId },
+        data: { likes: removed.count ? { decrement: 1 } : { increment: 1 } },
+        select: { likes: true },
+      });
+      return { liked: !removed.count, likes: Math.max(0, updated.likes) };
+    }));
   }
 
-  async toggleBookmark(postId: string): Promise<{ bookmarked: boolean }> {
-    const post = await this.prisma.post.findUnique({ where: { id: postId } });
-    if (!post) throw new NotFoundException('Post not found');
+  async toggleBookmark(postId: string, userId: string): Promise<{ bookmarked: boolean }> {
+    return this.retryOnDoubleClick(() => this.prisma.$transaction(async (tx) => {
+      if (!(await tx.post.findUnique({ where: { id: postId }, select: { id: true } }))) throw new NotFoundException('Post not found');
+      const removed = await tx.postBookmark.deleteMany({ where: { userId, postId } });
+      if (!removed.count) await tx.postBookmark.create({ data: { userId, postId } });
+      return { bookmarked: !removed.count };
+    }));
+  }
 
-    const updated = await this.prisma.post.update({
-      where: { id: postId },
-      data: { bookmarked: !post.bookmarked },
-    });
-
-    return { bookmarked: updated.bookmarked };
+  /** Dos clics simultáneos chocan en la clave (userId, postId); el segundo intento ya ve el primero. */
+  private async retryOnDoubleClick<T>(fn: () => Promise<T>): Promise<T> {
+    try { return await fn(); }
+    catch (error) {
+      if (error?.code === 'P2002') return fn();
+      throw error;
+    }
   }
 
   async addComment(

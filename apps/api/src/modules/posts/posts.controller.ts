@@ -23,8 +23,8 @@ export class PostsController {
   constructor(private readonly postsService: PostsService, private readonly reports: ReportsService) {}
 
   @Get()
-  findAll(@Query('category') category?: string) {
-    return this.postsService.findAll(category);
+  findAll(@Request() req, @Query('category') category?: string) {
+    return this.postsService.findAll(category, req.user.userId || req.user.id);
   }
 
   @Post()
@@ -89,14 +89,14 @@ export class PostsController {
 
   @Post(':id/like')
   @HttpCode(HttpStatus.OK)
-  toggleLike(@Param('id') id: string) {
-    return this.postsService.toggleLike(id);
+  toggleLike(@Request() req, @Param('id') id: string) {
+    return this.postsService.toggleLike(id, req.user.userId || req.user.id);
   }
 
   @Post(':id/bookmark')
   @HttpCode(HttpStatus.OK)
-  toggleBookmark(@Param('id') id: string) {
-    return this.postsService.toggleBookmark(id);
+  toggleBookmark(@Request() req, @Param('id') id: string) {
+    return this.postsService.toggleBookmark(id, req.user.userId || req.user.id);
   }
 
   @Post(':id/comments')

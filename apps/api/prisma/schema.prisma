@@ -52,6 +52,8 @@ model User {
   posts                  Post[]       @relation("UserPosts")
   products               Product[]    @relation("UserProducts")
   reportsFiled           Report[]     @relation("ReportsFiled")
+  postLikes              PostLike[]
+  postBookmarks          PostBookmark[]
   reportsResolved        Report[]     @relation("ReportsResolved")
   notificationsReceived  Notification[] @relation("UserNotifications")
   notificationsTriggered Notification[] @relation("ActorNotifications")
@@ -153,13 +155,13 @@ model Post {
   productDetails String? @db.Text
   productImage String?  @db.VarChar(500)
   likes        Int      @default(0)
-  liked        Boolean  @default(false)
-  bookmarked   Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   author       User     @relation("UserPosts", fields: [authorId], references: [id], onDelete: Cascade)
   comments     Comment[]
+  likedBy      PostLike[]
+  bookmarkedBy PostBookmark[]
 
   @@index([authorId])
   @@index([category])
@@ -399,4 +401,32 @@ model Report {
   @@index([status, createdAt])
   @@index([targetType, targetId])
   @@map("reports")
+}
+
+/// "Me gusta" de cada usuario; posts.likes guarda el total (incluye los anteriores a esta tabla).
+model PostLike {
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([postId])
+  @@map("post_likes")
+}
+
+/// Publicaciones guardadas por cada usuario.
+model PostBookmark {
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([postId])
+  @@map("post_bookmarks")
 }

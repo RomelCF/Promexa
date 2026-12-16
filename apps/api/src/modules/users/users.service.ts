@@ -9,6 +9,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import * as bcrypt from 'bcryptjs';
 import { canMessage } from './relationship-policy';
+import { viewerState } from '../posts/posts.service';
 
 function recommendationTagSimilarity(userTags: string[], candidateTags: string[]) {
   const user = new Set(userTags.map(tag => tag.toLowerCase()));
@@ -236,6 +237,7 @@ export class UsersService implements OnModuleInit {
         ],
       },
       include: {
+        ...viewerState(currentUserId),
         comments: {
           orderBy: { createdAt: 'asc' },
         },
@@ -266,8 +268,8 @@ export class UsersService implements OnModuleInit {
         image: post.productImage,
       } : undefined,
       likes: post.likes,
-      liked: post.liked,
-      bookmarked: post.bookmarked,
+      liked: post.likedBy.length > 0,
+      bookmarked: post.bookmarkedBy.length > 0,
       comments: post.comments.map((c) => ({
         id: c.id,
         author: c.author,
