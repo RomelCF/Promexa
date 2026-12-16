@@ -11,6 +11,10 @@ export async function GET(request: Request) {
     if (!Array.isArray(data)) throw new Error('Invalid directory');
     return NextResponse.json(data.map((user: any) => {
       const business = user.profileType === 'business';
+      const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
+      const suspended = Boolean(until && until > new Date());
+      const blocked = suspended && until!.getUTCFullYear() >= 9999;
+      const reports: number = user.pendingReports ?? 0;
       const lastLogin = user.dailyAccesses?.[0]?.lastLoginAt;
       return {
         id: user.id, name: user.name, email: user.email, role: user.role, avatar: user.avatar,
@@ -18,13 +22,14 @@ export async function GET(request: Request) {
         profileType: user.profileType, isStore: business, isVerified: user.isVerified,
         subtitle: business ? 'Comercio registrado' : undefined,
         documentType: business ? 'RUC' : 'DNI', documentNumber: 'No registrado',
-        status: business && !user.isVerified ? 'verificacion' : 'activo',
-        statusLabel: business && !user.isVerified ? 'En verificacion' : 'Activo',
+        status: blocked ? 'bloqueado' : suspended ? 'suspendido' : business && !user.isVerified ? 'verificacion' : 'activo',
+        statusLabel: blocked ? 'Bloqueado permanente' : suspended ? `Suspendido hasta ${until!.toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}` : business && !user.isVerified ? 'En verificacion' : 'Activo',
         registeredDate: new Date(user.createdAt).toLocaleDateString('es-PE', { timeZone: 'America/Lima' }),
         registeredRelative: 'Fecha de registro',
         lastAccess: lastLogin ? new Date(lastLogin).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : 'Sin historial',
         lastAccessSub: lastLogin ? 'Ultimo inicio de sesion registrado' : 'Registro de accesos pendiente',
-        reportsCount: 0, reportsLabel: 'Sin metricas de reportes', riskLevel: 'No evaluado',
+        reportsCount: reports, reportsLabel: `${reports} denuncia${reports === 1 ? '' : 's'} pendiente${reports === 1 ? '' : 's'}`,
+        riskLevel: blocked ? 'Crítico' : suspended ? 'Alto' : reports >= 3 ? 'Medio' : 'Bajo',
         avatarInitials: user.name.split(' ').map((word: string) => word[0]).join('').slice(0, 2).toUpperCase(),
         avatarColor: business ? 'bg-primary text-on-primary' : 'bg-secondary-fixed text-on-secondary-fixed',
         stats: {

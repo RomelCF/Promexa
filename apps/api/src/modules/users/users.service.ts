@@ -10,6 +10,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import * as bcrypt from 'bcryptjs';
 import { canMessage } from './relationship-policy';
 import { viewerState } from '../posts/posts.service';
+import { PERMANENT_BLOCK } from './suspension';
 
 function recommendationTagSimilarity(userTags: string[], candidateTags: string[]) {
   const user = new Set(userTags.map(tag => tag.toLowerCase()));
@@ -783,6 +784,25 @@ export class UsersService implements OnModuleInit {
   }
 
   async getAllUsersForAdmin() {
+    const [users, pending] = await Promise.all([this.listUsersForAdmin(), this.prisma.report.findMany({
+      where: { status: 'PENDING' }, select: { targetType: true, targetId: true },
+    })]);
+    // Denuncias pendientes sobre publicaciones o productos de cada usuario.
+    const ids = (type: 'post' | 'product') => pending.filter(r => r.targetType === type).map(r => r.targetId);
+    const [posts, products] = await Promise.all([
+      this.prisma.post.findMany({ where: { id: { in: ids('post') } }, select: { id: true, authorId: true } }),
+      this.prisma.product.findMany({ where: { id: { in: ids('product') } }, select: { id: true, sellerId: true } }),
+    ]);
+    const owner = new Map<string, string>([...posts.map(p => [`post:${p.id}`, p.authorId] as const), ...products.map(p => [`product:${p.id}`, p.sellerId] as const)]);
+    const counts = new Map<string, number>();
+    for (const r of pending) {
+      const id = owner.get(`${r.targetType}:${r.targetId}`);
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return users.map(user => ({ ...user, pendingReports: counts.get(user.id) ?? 0 }));
+  }
+
+  private listUsersForAdmin() {
     return this.prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
       select: {
@@ -795,6 +815,7 @@ export class UsersService implements OnModuleInit {
         coverImage: true,
         bio: true,
         role: true,
+        suspendedUntil: true,
         createdAt: true,
         updatedAt: true,
         dailyAccesses: { orderBy: { lastLoginAt: 'desc' }, take: 1, select: { lastLoginAt: true } },
@@ -819,11 +840,22 @@ export class UsersService implements OnModuleInit {
       email?: string;
       profileType?: 'personal' | 'business';
       bio?: string;
+      /** none = levantar sanción; suspend = días (1-365); block = permanente. */
+      sanction?: { type: 'none' | 'suspend' | 'block'; days?: number };
     },
   ) {
     const user = await this.findById(userId);
     if (!user) {
       throw new NotFoundException('Usuario no encontrado');
+    }
+    let suspendedUntil: Date | null | undefined;
+    if (data.sanction !== undefined) {
+      const { type, days } = data.sanction ?? ({} as any);
+      if (user.role === 'ADMIN') throw new BadRequestException('No se puede sancionar a un Administrador');
+      if (type === 'none') suspendedUntil = null;
+      else if (type === 'block') suspendedUntil = PERMANENT_BLOCK;
+      else if (type === 'suspend' && Number.isInteger(days) && days >= 1 && days <= 365) suspendedUntil = new Date(Date.now() + days * 86400000);
+      else throw new BadRequestException('Sanción inválida: usa none, block o suspend con 1 a 365 días');
     }
 
     return this.prisma.user.update({
@@ -835,6 +867,7 @@ export class UsersService implements OnModuleInit {
         ...(data.email ? { email: data.email.toLowerCase() } : {}),
         ...(data.profileType ? { profileType: data.profileType } : {}),
         ...(data.bio !== undefined ? { bio: data.bio } : {}),
+        ...(suspendedUntil !== undefined ? { suspendedUntil } : {}),
       },
       select: {
         id: true,
@@ -846,6 +879,7 @@ export class UsersService implements OnModuleInit {
         coverImage: true,
         bio: true,
         role: true,
+        suspendedUntil: true,
         createdAt: true,
       },
     });

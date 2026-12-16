@@ -160,22 +160,6 @@ export default function ModeracionReportesPage() {
               <span className="font-body-md text-body-md">Dashboard</span>
             </div>
           </Link>
-          <a
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-            href="/admin"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                verified_user
-              </span>
-              <span className="font-body-md text-body-md">
-                Verificación de Negocios
-              </span>
-            </div>
-            <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-semibold">
-              14
-            </span>
-          </a>
           <Link
             aria-current="page"
             href="/admin/moderacion-y-reportes"
@@ -195,38 +179,9 @@ export default function ModeracionReportesPage() {
               </span>
             )}
           </Link>
-          <a
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-            href="/admin"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                description
-              </span>
-              <span className="font-body-md text-body-md">
-                Detalle de Solicitud RUC
-              </span>
-            </div>
-          </a>
           <div className="px-space-sm pt-space-md pb-1 font-caption text-caption uppercase tracking-wider text-outline">
             Sistemas & Contenido
           </div>
-          <a
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-            href="/admin"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                pulse_alert
-              </span>
-              <span className="font-body-md text-body-md">
-                Auditoría & Salud
-              </span>
-            </div>
-            <span className="flex items-center gap-1 font-caption text-caption text-secondary font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>OK
-            </span>
-          </a>
           <Link
             className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
             href="/admin/gestion-de-usuarios"
@@ -240,19 +195,6 @@ export default function ModeracionReportesPage() {
               </span>
             </div>
           </Link>
-          <a
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-            href="/admin"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                inventory_2
-              </span>
-              <span className="font-body-md text-body-md">
-                Gestión de Contenido
-              </span>
-            </div>
-          </a>
         </nav>
         <div className="p-space-md bg-surface-container-low">
           <div className="flex items-center gap-space-sm">

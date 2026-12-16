@@ -5,6 +5,7 @@ import { Server, Socket } from 'socket.io';
 import { UsersService } from '../users/users.service';
 import { realtimeHealth } from '../../websockets/realtime-health';
 import { ChatService } from './chat.service';
+import { assertNotSuspended } from '../users/suspension';
 
 @WebSocketGateway({
   cors: { origin: ['http://localhost:3000', 'http://127.0.0.1:3000', process.env.CORS_ORIGIN].filter(Boolean), credentials: true },
@@ -65,6 +66,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now() || typeof payload.sub !== 'string') throw new Error('Invalid identity');
       const user = await this.users.findById(payload.sub);
       if (!user) throw new Error('Unknown user');
+      assertNotSuspended(user);
       client.data.user = { id: user.id, name: user.name, expiresAt: payload.exp * 1000 };
       if (!client.connected) return;
       await client.join(`user:${user.id}`);

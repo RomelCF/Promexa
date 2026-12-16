@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { assertNotSuspended } from '../users/suspension';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -21,6 +22,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
     const user = await this.usersService.findById(payload.sub);
     if (!user) throw new UnauthorizedException('Usuario no encontrado');
+    assertNotSuspended(user);
     return { id: user.id, userId: user.id, email: user.email, role: user.role, name: user.name,
       avatar: user.avatar, isVerified: user.isVerified };
   }

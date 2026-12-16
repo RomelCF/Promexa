@@ -297,12 +297,6 @@ export default function LoginPage() {
                     htmlFor="password"
                   >
                     <span>Contraseña</span>
-                    <a
-                      className="text-primary hover:text-primary-container font-label-sm text-label-sm font-medium transition-colors"
-                      href="#"
-                    >
-                      ¿Olvidaste tu contraseña?
-                    </a>
                   </label>
                   <div className="relative flex items-center">
                     <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px] pointer-events-none">

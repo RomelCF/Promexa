@@ -1,7 +1,7 @@
 "use client";
 
 import BrandLogo from '@/components/brand/BrandLogo';
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
@@ -82,29 +82,46 @@ export default function GestionUsuariosPage() {
     }
   }, [mounted, user, isLoading, router]);
 
-  // Load users from API
-  useEffect(() => {
-    if (mounted && user && user.role === "ADMIN") {
-      const fetchUsers = async () => {
-        try {
-          const res = await fetch("/api/admin/users", {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          });
-          if (!res.ok) throw new Error('No se pudo consultar el directorio');
-          const data = await res.json();
-          if (!Array.isArray(data)) throw new Error('Directorio invalido');
-          setUsers(data);
-          setDirectoryError('');
-        } catch {
-          setUsers([]);
-          setDirectoryError('No se pudo cargar el directorio de usuarios. Recarga para reintentar.');
-        } finally {
-          setLoadingUsers(false);
-        }
-      };
-      fetchUsers();
+  // Load users from API (también se usa para refrescar tras cada acción: la lista refleja lo guardado)
+  const loadUsers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/users", {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error('No se pudo consultar el directorio');
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error('Directorio invalido');
+      setUsers(data);
+      setDirectoryError('');
+    } catch {
+      setUsers([]);
+      setDirectoryError('No se pudo cargar el directorio de usuarios. Recarga para reintentar.');
+    } finally {
+      setLoadingUsers(false);
     }
-  }, [mounted, user, token]);
+  }, [token]);
+
+  useEffect(() => {
+    if (mounted && user && user.role === "ADMIN") loadUsers();
+  }, [mounted, user, loadUsers]);
+
+  /** Llama a la API de administración y lanza el mensaje del servidor si falla. */
+  const adminCall = async (id: string, method: "PATCH" | "DELETE", body?: unknown) => {
+    const res = await fetch(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const message = data.message ?? data.error;
+      throw new Error(Array.isArray(message) ? message.join('. ') : message || 'No se pudo completar la acción');
+    }
+  };
+
+  const sanctionFor = (status: DirectoryUser["status"], days: number) =>
+    status === "bloqueado" ? { type: "block" } : status === "suspendido" ? { type: "suspend", days } : { type: "none" };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -238,163 +255,66 @@ export default function GestionUsuariosPage() {
   // Apply Sanction
   const handleApplySanction = async () => {
     if (!sanctionModalUser) return;
-    const targetId = sanctionModalUser.id;
-
-    let statusLabel = "Activo";
-    if (sanctionStatus === "verificacion") statusLabel = "En Verificación";
-    if (sanctionStatus === "observacion") statusLabel = "En Observación";
-    if (sanctionStatus === "suspendido") statusLabel = `Suspendido (${sanctionDuration} días)`;
-    if (sanctionStatus === "bloqueado") statusLabel = "Bloqueado Permanente";
-
-    const riskLevel =
-      sanctionStatus === "bloqueado"
-        ? "Crítico"
-        : sanctionStatus === "suspendido"
-        ? "Alto"
-        : sanctionStatus === "observacion"
-        ? "Medio"
-        : "Bajo";
-
-    const updatedUser: DirectoryUser = {
-      ...sanctionModalUser,
-      status: sanctionStatus,
-      statusLabel,
-      riskLevel,
-      lastAccessSub:
-        sanctionStatus === "bloqueado"
-          ? "Acceso Revocado"
-          : sanctionStatus === "suspendido"
-          ? "Intento bloqueo activo"
-          : sanctionModalUser.lastAccessSub,
-    };
-
-    setUsers((prev) => prev.map((u) => (u.id === targetId ? updatedUser : u)));
-    if (viewUser && viewUser.id === targetId) {
-      setViewUser(updatedUser);
-    }
-
-    // Call API in background
     try {
-      await fetch(`/api/admin/users/${targetId}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          status: sanctionStatus,
-          isVerified: sanctionStatus === "bloqueado" ? false : sanctionModalUser.isVerified,
-        }),
-      });
-    } catch {
-      // Local state is already updated
+      await adminCall(sanctionModalUser.id, "PATCH", { sanction: sanctionFor(sanctionStatus, Number(sanctionDuration)) });
+      await loadUsers();
+      setViewUser(null);
+      setSanctionModalUser(null);
+      showToast(`Estado de ${sanctionModalUser.name} actualizado`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "No se pudo aplicar la sanción");
     }
-
-    setSanctionModalUser(null);
-    showToast(`Estado de @${sanctionModalUser.handle} actualizado a: ${statusLabel}`);
   };
 
   // Toggle Verification
   const handleToggleVerification = async (targetUser: DirectoryUser) => {
     const newVer = !targetUser.isVerified;
-    const updated: DirectoryUser = {
-      ...targetUser,
-      isVerified: newVer,
-      status: targetUser.status === "verificacion" && newVer ? "activo" : targetUser.status,
-      statusLabel: targetUser.status === "verificacion" && newVer ? "Activo" : targetUser.statusLabel,
-    };
-
-    setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updated : u)));
-    if (viewUser && viewUser.id === targetUser.id) {
-      setViewUser(updated);
-    }
-
     try {
-      await fetch(`/api/admin/users/${targetUser.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ isVerified: newVer }),
-      });
-    } catch {}
-
-    showToast(
-      newVer
-        ? `Insignia de verificación otorgada a ${targetUser.name}`
-        : `Verificación removida para ${targetUser.name}`
-    );
+      await adminCall(targetUser.id, "PATCH", { isVerified: newVer });
+      await loadUsers();
+      setViewUser(null);
+      showToast(newVer ? `Insignia de verificación otorgada a ${targetUser.name}` : `Verificación removida para ${targetUser.name}`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "No se pudo cambiar la verificación");
+    }
   };
 
   // Delete User
   const handleDeleteUser = async (targetUser: DirectoryUser) => {
-    if (confirm(`¿Estás seguro de que deseas eliminar permanentemente a ${targetUser.name} (${targetUser.email})?`)) {
-      setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
-      setSelectedUsers((prev) => {
-        const next = new Set(prev);
-        next.delete(targetUser.id);
-        return next;
-      });
-      if (viewUser && viewUser.id === targetUser.id) {
-        setViewUser(null);
-      }
-
-      try {
-        await fetch(`/api/admin/users/${targetUser.id}`, {
-          method: "DELETE",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-      } catch {}
-
+    if (!confirm(`¿Estás seguro de que deseas eliminar permanentemente a ${targetUser.name} (${targetUser.email})?`)) return;
+    try {
+      await adminCall(targetUser.id, "DELETE");
+      setSelectedUsers((prev) => { const next = new Set(prev); next.delete(targetUser.id); return next; });
+      setViewUser(null);
+      await loadUsers();
       showToast(`Usuario ${targetUser.name} eliminado de la base de datos`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "No se pudo eliminar el usuario");
     }
   };
 
-  // Bulk Actions
-  const handleBulkAction = (action: "activar" | "verificar" | "suspender" | "eliminar") => {
+  // Bulk Actions: cada cuenta se procesa en la API; se informa cuántas se completaron.
+  const handleBulkAction = async (action: "activar" | "verificar" | "suspender" | "eliminar") => {
     if (selectedUsers.size === 0) return;
-
-    if (action === "activar") {
-      setUsers((prev) =>
-        prev.map((u) =>
-          selectedUsers.has(u.id)
-            ? { ...u, status: "activo", statusLabel: "Activo", riskLevel: "Bajo" }
-            : u
-        )
-      );
-      showToast(`${selectedUsers.size} cuentas reactivadas con éxito`);
-    } else if (action === "verificar") {
-      setUsers((prev) =>
-        prev.map((u) =>
-          selectedUsers.has(u.id)
-            ? { ...u, isVerified: true, status: u.status === "verificacion" ? "activo" : u.status, statusLabel: u.status === "verificacion" ? "Activo" : u.statusLabel }
-            : u
-        )
-      );
-      showToast(`${selectedUsers.size} cuentas marcadas como verificadas`);
-    } else if (action === "suspender") {
-      setUsers((prev) =>
-        prev.map((u) =>
-          selectedUsers.has(u.id)
-            ? { ...u, status: "suspendido", statusLabel: "Suspendido (14 días)", riskLevel: "Alto" }
-            : u
-        )
-      );
-      showToast(`${selectedUsers.size} cuentas suspendidas temporalmente por 14 días`);
-    } else if (action === "eliminar") {
-      if (confirm(`¿Confirmas la eliminación permanente de las ${selectedUsers.size} cuentas seleccionadas?`)) {
-        setUsers((prev) => prev.filter((u) => !selectedUsers.has(u.id)));
-        setSelectedUsers(new Set());
-        showToast(`${selectedUsers.size} cuentas eliminadas`);
-      }
-    }
-
+    const ids = Array.from(selectedUsers);
+    if (action === "eliminar" && !confirm(`¿Confirmas la eliminación permanente de las ${ids.length} cuentas seleccionadas?`)) return;
     setBulkActionModalOpen(false);
+    const results = await Promise.allSettled(ids.map((id) =>
+      action === "eliminar" ? adminCall(id, "DELETE")
+        : action === "verificar" ? adminCall(id, "PATCH", { isVerified: true })
+        : adminCall(id, "PATCH", { sanction: action === "suspender" ? { type: "suspend", days: 14 } : { type: "none" } })));
+    const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    setSelectedUsers(new Set());
+    await loadUsers();
+    const done = { activar: "reactivadas", verificar: "verificadas", suspender: "suspendidas por 14 días", eliminar: "eliminadas" }[action];
+    showToast(failed.length
+      ? `${ids.length - failed.length} de ${ids.length} cuentas ${done}. ${failed[0].reason?.message ?? ""}`
+      : `${ids.length} cuentas ${done}`);
   };
 
   // Dynamic KPI Counts
-  const totalCount = 28450 + (users.length - 6);
+  const totalCount = users.length;
+  const pct = (n: number) => (totalCount ? `${Math.round((n / totalCount) * 1000) / 10}%` : '0%');
   const personasCount = users.filter((u) => u.profileType === "personal").length;
   const negociosCount = users.filter((u) => u.profileType === "business").length;
   const sancionadosCount = users.filter(
@@ -488,22 +408,6 @@ export default function GestionUsuariosPage() {
             </div>
           </Link>
           <Link
-            href="/admin"
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                verified_user
-              </span>
-              <span className="font-body-md text-body-md">
-                Verificación de Negocios
-              </span>
-            </div>
-            <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-semibold">
-              14
-            </span>
-          </Link>
-          <Link
             href="/admin/moderacion-y-reportes"
             className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
           >
@@ -515,42 +419,10 @@ export default function GestionUsuariosPage() {
                 Moderación &amp; Reportes
               </span>
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-error text-on-error font-label-sm text-label-sm font-semibold">
-              8
-            </span>
-          </Link>
-          <Link
-            href="/admin"
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                description
-              </span>
-              <span className="font-body-md text-body-md">
-                Detalle de Solicitud RUC
-              </span>
-            </div>
           </Link>
           <div className="px-space-sm pt-space-md pb-1 font-caption text-caption uppercase tracking-wider text-outline">
             Sistemas &amp; Contenido
           </div>
-          <Link
-            href="/admin"
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                pulse_alert
-              </span>
-              <span className="font-body-md text-body-md">
-                Auditoría &amp; Salud
-              </span>
-            </div>
-            <span className="flex items-center gap-1 font-caption text-caption text-secondary font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>OK
-            </span>
-          </Link>
           {/* Active Link: Gestión de Usuarios */}
           <Link
             aria-current="page"
@@ -563,19 +435,6 @@ export default function GestionUsuariosPage() {
               </span>
               <span className="font-body-md text-body-md">
                 Gestión de Usuarios
-              </span>
-            </div>
-          </Link>
-          <Link
-            href="/admin"
-            className="flex items-center justify-between px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
-          >
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-[20px]">
-                inventory_2
-              </span>
-              <span className="font-body-md text-body-md">
-                Gestión de Contenido
               </span>
             </div>
           </Link>
@@ -753,13 +612,7 @@ export default function GestionUsuariosPage() {
                     {totalCount.toLocaleString()}
                   </div>
                   <div className="flex items-center gap-1.5 mt-1 font-caption text-caption text-on-surface-variant">
-                    <span className="text-primary font-semibold flex items-center gap-0.5">
-                      <span className="material-symbols-outlined text-[14px]">
-                        trending_up
-                      </span>
-                      +12.4%
-                    </span>
-                    <span>este mes</span>
+                    <span>Cuentas registradas</span>
                   </div>
                 </div>
                 <div className="absolute bottom-0 left-0 right-0 h-1 bg-primary/20"></div>
@@ -779,10 +632,10 @@ export default function GestionUsuariosPage() {
                 </div>
                 <div className="mt-space-sm">
                   <div className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
-                    {(26120 + personasCount).toLocaleString()}
+                    {personasCount.toLocaleString()}
                   </div>
                   <div className="flex items-center gap-1.5 mt-1 font-caption text-caption text-on-surface-variant">
-                    <span className="text-secondary font-semibold">91.8%</span>
+                    <span className="text-secondary font-semibold">{pct(personasCount)}</span>
                     <span>del directorio</span>
                   </div>
                 </div>
@@ -803,16 +656,16 @@ export default function GestionUsuariosPage() {
                 </div>
                 <div className="mt-space-sm">
                   <div className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
-                    {(2330 + negociosCount).toLocaleString()}
+                    {negociosCount.toLocaleString()}
                   </div>
                   <div className="flex items-center gap-1.5 mt-1 font-caption text-caption text-on-surface-variant">
                     <span className="text-primary font-semibold flex items-center gap-0.5">
                       <span className="material-symbols-outlined text-[14px]">
                         verified
                       </span>
-                      {users.filter((u) => u.profileType === "business" && u.isVerified).length + 1890}
+                      {users.filter((u) => u.profileType === "business" && u.isVerified).length}
                     </span>
-                    <span>con RUC verificado</span>
+                    <span>verificados</span>
                   </div>
                 </div>
                 <div className="absolute bottom-0 left-0 right-0 h-1 bg-primary"></div>
@@ -833,17 +686,15 @@ export default function GestionUsuariosPage() {
                 <div className="mt-space-sm">
                   <div className="flex items-baseline gap-2">
                     <span className="font-headline-lg text-headline-lg text-error font-bold tracking-tight">
-                      {39 + sancionadosCount}
+                      {sancionadosCount}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold">
-                      1.5%
-                    </span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold">{pct(sancionadosCount)}</span>
                   </div>
                   <div className="flex items-center gap-1 mt-1 font-caption text-caption text-error">
                     <span className="material-symbols-outlined text-[13px]">
                       warning
                     </span>
-                    <span>Requieren supervisión A6</span>
+                    <span>Suspendidas o bloqueadas</span>
                   </div>
                 </div>
                 <div className="absolute bottom-0 left-0 right-0 h-1 bg-error"></div>
@@ -853,7 +704,7 @@ export default function GestionUsuariosPage() {
               <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-shadow">
                 <div className="flex items-center justify-between">
                   <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
-                    Usuarios Activos Hoy
+                    Cuentas Activas
                   </span>
                   <div className="w-8 h-8 rounded-lg bg-surface-container-high flex items-center justify-center text-primary-container">
                     <span className="material-symbols-outlined text-[18px]">
@@ -863,11 +714,11 @@ export default function GestionUsuariosPage() {
                 </div>
                 <div className="mt-space-sm">
                   <div className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">
-                    {(4890 + activosCount).toLocaleString()}
+                    {activosCount.toLocaleString()}
                   </div>
                   <div className="flex items-center gap-1.5 mt-1 font-caption text-caption text-on-surface-variant">
                     <span className="w-2 h-2 rounded-full bg-primary-container animate-pulse"></span>
-                    <span>Sesión &lt; 24h concurrentes</span>
+                    <span>Sin sanción ni verificación pendiente</span>
                   </div>
                 </div>
                 <div className="absolute bottom-0 left-0 right-0 h-1 bg-primary-container"></div>
@@ -952,7 +803,6 @@ export default function GestionUsuariosPage() {
                       <option value="">Estado: Todos los estados</option>
                       <option value="activo">Activo</option>
                       <option value="verificacion">En Verificación</option>
-                      <option value="observacion">En Observación</option>
                       <option value="suspendido">Suspendido Temporal</option>
                       <option value="bloqueado">Bloqueado Permanente</option>
                     </select>
@@ -1413,88 +1263,11 @@ export default function GestionUsuariosPage() {
                     de <strong className="text-on-surface">{filteredUsers.length}</strong>{" "}
                     usuarios en vista activa
                   </span>
-                  <div className="hidden md:flex items-center gap-2">
-                    <span>Filas por página:</span>
-                    <select
-                      defaultValue="25"
-                      className="h-8 px-2 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm focus:outline-none cursor-pointer"
-                    >
-                      <option value="10">10</option>
-                      <option value="25">25</option>
-                      <option value="50">50</option>
-                    </select>
-                  </div>
                 </div>
 
-                {/* Controles de Paginación */}
-                <div className="flex items-center gap-1">
-                  <button
-                    className="h-9 px-3 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md transition-colors flex items-center gap-1 disabled:opacity-40"
-                    disabled={true}
-                  >
-                    <span className="material-symbols-outlined text-[16px]">
-                      chevron_left
-                    </span>
-                    <span>Anterior</span>
-                  </button>
-                  <button className="w-9 h-9 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold">
-                    1
-                  </button>
-                  <button
-                    onClick={() => showToast("Página 2")}
-                    className="w-9 h-9 rounded-lg hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors"
-                  >
-                    2
-                  </button>
-                  <button
-                    onClick={() => showToast("Página 3")}
-                    className="w-9 h-9 rounded-lg hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors"
-                  >
-                    3
-                  </button>
-                  <span className="px-2 text-outline">...</span>
-                  <button
-                    onClick={() => showToast("Página siguiente")}
-                    className="h-9 px-3 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors flex items-center gap-1"
-                  >
-                    <span>Siguiente</span>
-                    <span className="material-symbols-outlined text-[16px]">
-                      chevron_right
-                    </span>
-                  </button>
-                </div>
               </div>
             </section>
 
-            {/* 6. Card Informativa de Gobernanza y Privacidad */}
-            <section className="bg-surface-container-low p-space-md rounded-xl shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-space-md">
-              <div className="flex items-start gap-space-md">
-                <div className="w-10 h-10 rounded-lg bg-primary-fixed text-primary flex items-center justify-center shrink-0 mt-0.5">
-                  <span className="material-symbols-outlined text-[22px]">
-                    admin_panel_settings
-                  </span>
-                </div>
-                <div className="space-y-0.5">
-                  <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                    Directriz de Gestión de Cuentas y Privacidad
-                  </h3>
-                  <p className="font-body-md text-body-md text-on-surface-variant max-w-4xl">
-                    Toda suspensión, baneo o restablecimiento de contraseña
-                    queda registrada en los libros de auditoría forense bajo
-                    estándar TLS. Los operadores no poseen acceso en texto plano
-                    a credenciales de usuarios bajo ninguna circunstancia.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-space-sm shrink-0 self-end md:self-center">
-                <button
-                  onClick={() => showToast("Protocolo Forense Promexa TLS 2026: Todos los registros sincronizados.")}
-                  className="px-space-md py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-body-md-medium text-body-md-medium transition-colors"
-                >
-                  Ver Protocolo Forense
-                </button>
-              </div>
-            </section>
           </div>
         </main>
 
@@ -1734,7 +1507,6 @@ export default function GestionUsuariosPage() {
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { id: "activo", label: "Activo (Sin restricción)", icon: "check_circle", color: "text-[#16a34a]" },
-                    { id: "observacion", label: "En Observación", icon: "visibility", color: "text-tertiary" },
                     { id: "suspendido", label: "Suspendido Temporal", icon: "block", color: "text-error" },
                     { id: "bloqueado", label: "Bloqueado Permanente", icon: "dangerous", color: "text-error" },
                   ].map((opt) => (

@@ -39,6 +39,8 @@ model User {
   businessLongitude Float?
   businessHours String?    @db.VarChar(500)
   role         Role        @default(USER)
+  /// Suspensión por moderación: no puede iniciar sesión ni usar su token hasta esta fecha (9999 = bloqueo permanente).
+  suspendedUntil DateTime?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 

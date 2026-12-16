@@ -6,6 +6,7 @@ import { RegisterDto } from './dto/register.dto';
 import * as bcrypt from 'bcryptjs';
 import { AnalyticsService } from '../analytics/analytics.service';
 
+import { assertNotSuspended } from '../users/suspension';
 @Injectable()
 export class AuthService {
   constructor(
@@ -24,6 +25,7 @@ export class AuthService {
     if (!isMatch) {
       throw new UnauthorizedException('Credenciales inválidas. Verifica tu correo y contraseña.');
     }
+    assertNotSuspended(user);
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { passwordHash, ...result } = user;
