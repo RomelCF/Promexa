@@ -43,3 +43,26 @@ test('password request rejects short passwords and foreign user identity fields'
     await assert.rejects(pipe.transform({ ...valid, ...change }, { type: 'body', metatype: ChangePasswordDto }));
   }
 });
+
+test('adminpromexa usa ADMIN_PASSWORD; sin ella queda bloqueada y nunca se busca por nombre', async () => {
+  const calls = [];
+  const service = new UsersService({ user: { upsert: async args => { calls.push(args); } } });
+  const previous = process.env.ADMIN_PASSWORD;
+  try {
+    process.env.ADMIN_PASSWORD = 'una-clave-larga-de-prueba';
+    await service.ensureAdminAccount();
+    assert.deepEqual(calls[0].where, { email: 'adminpromexa@promexa.com' });
+    assert.equal(calls[0].update.role, 'ADMIN');
+    assert.ok(await bcrypt.compare('una-clave-larga-de-prueba', calls[0].update.passwordHash));
+
+    for (const weak of [undefined, 'corta']) {
+      if (weak === undefined) delete process.env.ADMIN_PASSWORD; else process.env.ADMIN_PASSWORD = weak;
+      await service.ensureAdminAccount();
+      const hash = calls.at(-1).update.passwordHash;
+      assert.equal(await bcrypt.compare('corta', hash), false);
+      assert.equal(await bcrypt.compare('', hash), false);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.ADMIN_PASSWORD; else process.env.ADMIN_PASSWORD = previous;
+  }
+});

@@ -8,6 +8,7 @@ import { PrismaService } from '../../database/postgres/prisma.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import * as bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 import { canMessage } from './relationship-policy';
 import { viewerState } from '../posts/posts.service';
 import { PERMANENT_BLOCK } from './suspension';
@@ -35,45 +36,26 @@ export class UsersService implements OnModuleInit {
     await this.ensureAdminAccount();
   }
 
+  /**
+   * Cuenta de administrador por defecto (adminpromexa). La clave sale de ADMIN_PASSWORD en el .env;
+   * sin ella (o si es débil) la cuenta queda bloqueada con una clave aleatoria que nadie conoce.
+   */
   async ensureAdminAccount() {
     try {
       const email = 'adminpromexa@promexa.com';
-      const name = 'adminpromexa';
-      const password = 'admin123';
-      const passwordHash = await bcrypt.hash(password, 10);
-
-      const existing = await this.prisma.user.findFirst({
-        where: {
-          OR: [
-            { email },
-            { name }
-          ]
-        }
-      });
-
-      if (existing) {
-        await this.prisma.user.update({
-          where: { id: existing.id },
-          data: {
-            name,
-            email,
-            passwordHash,
-            role: 'ADMIN',
-            isVerified: true,
-          }
-        });
-      } else {
-        await this.prisma.user.create({
-          data: {
-            name,
-            email,
-            passwordHash,
-            role: 'ADMIN',
-            profileType: 'personal',
-            isVerified: true,
-          }
-        });
+      const configured = process.env.ADMIN_PASSWORD || '';
+      const usable = configured.length >= 12 && Buffer.byteLength(configured, 'utf8') <= 72;
+      if (!usable) {
+        new JsonLogger().warn({ event: 'admin_account_locked',
+          message: 'Define ADMIN_PASSWORD (12 a 72 caracteres) en el .env para entrar como adminpromexa' });
       }
+      const passwordHash = await bcrypt.hash(usable ? configured : randomBytes(32).toString('hex'), 10);
+      // Solo por correo: antes también se buscaba por nombre y cualquiera llamado "adminpromexa" quedaba como ADMIN.
+      await this.prisma.user.upsert({
+        where: { email },
+        update: { name: 'adminpromexa', passwordHash, role: 'ADMIN', isVerified: true },
+        create: { name: 'adminpromexa', email, passwordHash, role: 'ADMIN', profileType: 'personal', isVerified: true },
+      });
     } catch {
       // Non-fatal if DB not yet available
     }
