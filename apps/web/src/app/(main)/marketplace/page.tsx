@@ -1521,6 +1521,7 @@ function MarketplaceContent() {
                   )}
                 </div>
 
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <button type="button" className="text-sm font-semibold text-primary hover:underline"
                   onClick={async () => {
                     try {
@@ -1530,7 +1531,7 @@ function MarketplaceContent() {
                   }}>Compartir producto</button>
 
                 {user && selectedProduct.sellerId !== user.id && (productReport === null ? (
-                  <button type="button" className="text-sm text-on-surface-variant hover:underline self-start"
+                  <button type="button" className="text-sm text-on-surface-variant hover:underline"
                     onClick={() => setProductReport(REPORT_REASONS[0])}>Denunciar producto</button>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
@@ -1555,6 +1556,7 @@ function MarketplaceContent() {
                       onClick={() => setProductReport(null)}>Cancelar</button>
                   </div>
                 ))}
+                </div>
 
                 <div className="flex flex-wrap gap-2">
                   <button
