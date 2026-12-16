@@ -9,7 +9,7 @@ const { OrdersService } = require('../src/modules/orders/orders.service');
 
 const VOUCHER = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}/123e4567-e89b-12d3-a456-426614174000.webp`;
 
-function fixture() {
+function fixture(realtime) {
   delete process.env.PUBLIC_API_URL; delete process.env.API_PORT;
   const users = { ana: 'personal', beto: 'personal', tienda: 'business' };
   const products = [{
@@ -51,7 +51,7 @@ function fixture() {
       },
     },
   };
-  return { service: new OrdersService(prisma, routeEstimator), orders, messages, products };
+  return { service: new OrdersService(prisma, routeEstimator, realtime), orders, messages, products };
 }
 
 const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
@@ -152,4 +152,14 @@ test('el DTO exige fecha y hora ISO completas para el recojo', async () => {
     productId: 'polo', deliveryMethod: 'pickup', pickupAt: '2027-01-01T10:00:00.000Z',
   }, metadata);
   assert.equal(valid.pickupAt, '2027-01-01T10:00:00.000Z');
+});
+
+test('los mensajes automáticos del pedido se entregan en tiempo real', async () => {
+  const delivered = [];
+  const f = fixture({ deliver: message => delivered.push(message) });
+  const order = await f.service.create('ana', { productId: 'polo', quantity: 1, deliveryMethod: 'shipping',
+    deliveryAddress: 'Jr. Lima 456, Lima', deliveryLatitude: -12.05, deliveryLongitude: -77.03 });
+  await f.service.act('tienda', order.id, 'accept', {});
+  assert.deepEqual(delivered.map(m => [m.senderId, m.recipientId]), [['ana', 'tienda'], ['tienda', 'ana']]);
+  assert.match(delivered[1].text, /Aceptó tu solicitud/);
 });

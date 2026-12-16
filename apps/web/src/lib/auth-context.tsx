@@ -53,7 +53,8 @@ const STORAGE_KEY_TOKEN = 'promexa_auth_token';
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  // true until restoreSession finishes: otherwise a reload redirects to /login before the token is checked.
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let active = true;

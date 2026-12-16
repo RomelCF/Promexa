@@ -86,6 +86,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return await this.chat.canContact(user.id, recipientId, productId) ? user : null;
   }
 
+  /** Entrega en tiempo real un mensaje ya guardado por otro módulo (p. ej. pedidos). */
+  deliver(message: { senderId: string; recipientId: string }) {
+    try {
+      this.server?.to(`user:${message.recipientId}`).to(`user:${message.senderId}`).emit('receiveMessage', message);
+    } catch { /* The durable history repairs missed realtime deliveries. */ }
+  }
+
   @SubscribeMessage('sendMessage')
   async send(@ConnectedSocket() client: Socket,
     @MessageBody() payload: { recipientId: string; text: string; productId?: string; clientMessageId?: string }) {

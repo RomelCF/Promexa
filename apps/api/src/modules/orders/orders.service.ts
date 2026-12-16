@@ -4,6 +4,7 @@ import { PrismaService } from '../../database/postgres/prisma.service';
 import { CreateOrderDto, OrderActionDto } from './dto/order.dto';
 import { ACTIVE_STATUSES, nextStatus, OrderAction, OrderRole, OrderRuleError, OrderStatus } from './domain/order';
 import { RouteEstimator } from './route-estimator';
+import { ChatGateway } from '../chat/chat.gateway';
 
 const party = { select: { id: true, name: true, avatar: true } };
 const METHOD_LABEL = { YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA: 'transferencia' };
@@ -14,7 +15,8 @@ function apiBase() {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService, private readonly routeEstimator: RouteEstimator) {}
+  constructor(private readonly prisma: PrismaService, private readonly routeEstimator: RouteEstimator,
+    private readonly realtime?: ChatGateway) {}
 
   private serialize(order: any, firstContactAt?: Date) {
     const unitPrice = new Prisma.Decimal(order.unitPrice);
@@ -96,7 +98,8 @@ export class OrdersService {
       : '';
     try {
       // Serializable: dos clics simultáneos no crean dos pedidos activos del mismo producto.
-      return this.serialize(await this.prisma.$transaction(async tx => {
+      let message;
+      const created = await this.prisma.$transaction(async tx => {
         const active = await tx.order.findFirst({ where: { buyerId, productId: product.id, status: { in: ACTIVE_STATUSES } } });
         if (active) throw new ConflictException('Ya tienes una compra en curso de este producto');
         const order = await tx.order.create({ data: {
@@ -109,12 +112,14 @@ export class OrdersService {
           estimatedDeliveryAt, buyerNote: note,
         } });
         // El pedido abre (o continúa) la conversación: así el vendedor puede responder y ve el producto adjunto.
-        await tx.message.create({ data: {
+        message = await tx.message.create({ data: {
           senderId: buyerId, recipientId: product.sellerId, productId: product.id, productName: product.name, productImage: product.image,
           text: `🛒 Solicitud de ${itemType === 'service' ? 'servicio' : 'compra'}: ${quantity} ${quantityLabel} × ${product.name}\n${deliverySummary}${preparationSummary}${note ? `\n"${note}"` : ''}`,
         } });
         return order;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      this.realtime?.deliver(message);
+      return this.serialize(created);
     } catch (error) {
       if (error?.code === 'P2034') throw new ConflictException('Hubo otra solicitud al mismo tiempo, intenta de nuevo');
       throw error;
@@ -166,16 +171,17 @@ export class OrdersService {
         break;
     }
 
-    await this.prisma.$transaction(async tx => {
+    const message = await this.prisma.$transaction(async tx => {
       // Solo avanza si nadie lo cambió desde que se leyó (dos pestañas, comprador y vendedor a la vez).
       const updated = await tx.order.updateMany({ where: { id: order.id, status: order.status }, data });
       if (!updated.count) throw new ConflictException('El pedido cambió mientras tanto. Recarga la página');
-      await tx.message.create({ data: {
+      return tx.message.create({ data: {
         senderId: userId, recipientId: role === 'buyer' ? order.sellerId : order.buyerId,
         text: `${text}\n(${order.quantity} ${order.itemType === 'service' ? 'personas' : 'unidades'} × ${order.productName})`,
         ...(order.productId ? { productId: order.productId, productName: order.productName, productImage: order.productImage } : {}),
       } });
     });
+    this.realtime?.deliver(message);
     return this.serialize(await this.prisma.order.findUnique({ where: { id: order.id } }));
   }
 

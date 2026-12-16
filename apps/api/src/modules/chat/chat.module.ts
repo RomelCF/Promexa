@@ -9,5 +9,6 @@ import { ChatGateway } from './chat.gateway';
   imports: [AuthModule, UsersModule],
   controllers: [ChatController],
   providers: [ChatGateway, ChatService],
+  exports: [ChatGateway],
 })
 export class ChatModule {}
