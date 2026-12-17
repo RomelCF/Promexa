@@ -1,4 +1,8 @@
 import 'dotenv/config';
+// En Render la API conoce su URL pública (RENDER_EXTERNAL_URL): las URLs de imágenes y vouchers se arman con ella.
+if (!process.env.PUBLIC_API_URL && process.env.RENDER_EXTERNAL_URL) {
+  process.env.PUBLIC_API_URL = `${process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '')}/api/v1`;
+}
 import { startTelemetry } from './observability/telemetry';
 import { JsonLogger } from './observability/json.logger';
 import { httpObservability } from './observability/http-observability';

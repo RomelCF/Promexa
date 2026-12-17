@@ -1,5 +1,12 @@
-# Despliegue de la API y el ml-service en Render (plan gratuito). La web va en Vercel.
-# Pasos y valores de cada variable: docs/deployment.md
+# Despliegue de la API, el ml-service y PostgreSQL en Render (plan gratuito). La web va en Vercel.
+# Pasos: docs/deployment.md
+databases:
+  - name: promexa-db
+    plan: free
+    region: oregon
+    databaseName: promexa
+    user: promexa
+
 envVarGroups:
   - name: promexa-shared
     envVars:
@@ -20,10 +27,10 @@ services:
         value: production
       - key: JWT_SECRET
         generateValue: true
-      - key: DATABASE_URL          # Supabase, "Session pooler" (Render gratuito no tiene IPv6)
-        sync: false
-      - key: PUBLIC_API_URL        # https://<servicio>.onrender.com/api/v1
-        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: promexa-db
+          property: connectionString
       - key: CORS_ORIGIN           # https://<proyecto>.vercel.app
         sync: false
       - key: ML_SERVICE_URL        # https://<servicio-ml>.onrender.com
@@ -61,5 +68,7 @@ services:
     healthCheckPath: /health
     envVars:
       - fromGroup: promexa-shared
-      - key: DATABASE_URL          # la misma base que la API
-        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: promexa-db
+          property: connectionString
