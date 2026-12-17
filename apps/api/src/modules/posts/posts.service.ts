@@ -126,9 +126,24 @@ export class PostsService {
     }
   }
 
+  /** Amigos aceptados y negocios que el usuario sigue. Los seguidores de un negocio no cuentan para el negocio. */
+  private async followedAuthorIds(viewerId: string) {
+    const links = await this.prisma.friendship.findMany({
+      where: { status: 'ACCEPTED', OR: [
+        { requesterId: viewerId },
+        { addresseeId: viewerId, requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } },
+      ] },
+      select: { requesterId: true, addresseeId: true },
+    });
+    return links.map(link => (link.requesterId === viewerId ? link.addresseeId : link.requesterId));
+  }
+
   async findAll(category: string | undefined, viewerId: string): Promise<Post[]> {
     const where =
-      category && category !== 'ml-graph' && category !== 'all'
+      category === 'following'
+        // Toda publicación se guarda con category 'following': la pestaña se filtra por a quién sigue el usuario.
+        ? { authorId: { in: await this.followedAuthorIds(viewerId) } }
+        : category && category !== 'ml-graph' && category !== 'all'
         ? { category }
         : {};
 

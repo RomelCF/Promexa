@@ -781,7 +781,8 @@ export default function HomePage() {
     )
     .filter((p) => {
       if (hiddenPostIds.includes(p.id)) return false;
-      if (activeTab === 'following') return p.category === 'following';
+      // Igual que el servidor: lo propio no va en Siguiendo (una publicación recién creada se agrega a la lista local).
+      if (activeTab === 'following') return p.category === 'following' && p.authorId !== user?.id;
       if (activeTab === 'local') return p.category === 'local' || !!p.linkedProduct;
       return true; // 'ml-graph' shows everything
     });

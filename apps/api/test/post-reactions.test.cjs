@@ -30,6 +30,33 @@ function fixture() {
   return { service: new PostsService(prisma), prisma, post };
 }
 
+test('Siguiendo muestra solo amigos y negocios seguidos; un usuario nuevo no ve nada', async () => {
+  const author = id => ({ id, name: id, avatar: null, profileType: id.startsWith('tienda') ? 'business' : 'personal', isVerified: false });
+  const posts = ['ana', 'tienda-seguida', 'tienda-ajena', 'nuevo'].map(id => ({ id: 'post-' + id, authorId: id, author: author(id),
+    category: 'following', tags: [], comments: [], likes: 0, likedBy: [], bookmarkedBy: [], createdAt: new Date(), content: '' }));
+  const links = [
+    { requesterId: 'beto', addresseeId: 'ana' },            // amistad entre personas (beto la recibió)
+    { requesterId: 'beto', addresseeId: 'tienda-seguida' }, // beto sigue a este negocio
+  ];
+  let friendshipWhere;
+  const prisma = {
+    friendship: { findMany: async ({ where }) => {
+      friendshipWhere = where;
+      const [asRequester, asAddressee] = where.OR;
+      return links.filter(l => l.requesterId === asRequester.requesterId || l.addresseeId === asAddressee.addresseeId);
+    } },
+    post: { findMany: async ({ where }) => posts.filter(p => !where.authorId || where.authorId.in.includes(p.authorId)) },
+  };
+  const service = new PostsService(prisma);
+  const ids = async viewer => (await service.findAll('following', viewer)).map(p => p.authorId).sort();
+  assert.deepEqual(await ids('beto'), ['ana', 'tienda-seguida']); // amiga + negocio seguido; no tienda-ajena
+  assert.deepEqual(await ids('nuevo'), []);
+  assert.equal(friendshipWhere.status, 'ACCEPTED');
+  // Recibida solo cuenta entre personas: los seguidores de un negocio no aparecen en su "Siguiendo".
+  assert.deepEqual(friendshipWhere.OR[1], { addresseeId: 'nuevo', requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } });
+  assert.equal((await service.findAll('ml-graph', 'nuevo')).length, 4);
+});
+
 test('el me gusta y el guardado son de cada usuario', async () => {
   const f = fixture();
   assert.deepEqual(await f.service.toggleLike('p1', 'ana'), { liked: true, likes: 4 });
