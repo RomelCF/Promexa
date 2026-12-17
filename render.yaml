@@ -43,6 +43,8 @@ services:
         sync: false
       - key: NEO4J_ENABLED         # sin Neo4j en producción: las recomendaciones usan PostgreSQL
         value: "false"
+      - key: OSRM_ENABLED          # sin servidor de mapas: la ruta de los envíos se estima por distancia
+        value: "false"
       - key: REDIS_WS_ENABLED      # una sola instancia: el chat no necesita Redis
         value: "false"
       - key: STORAGE_DRIVER        # imágenes en Supabase Storage (S3); el disco de Render gratuito se borra

@@ -77,6 +77,25 @@ test('calcula rutas con coordenadas seleccionadas sin volver a geocodificarlas',
   });
 });
 
+test('con OSRM_ENABLED=false estima la ruta sin llamar a ningún servicio y rechaza puntos lejanos', async t => {
+  const previous = process.env.OSRM_ENABLED;
+  process.env.OSRM_ENABLED = 'false';
+  try {
+    t.mock.method(globalThis, 'fetch', async () => { throw new Error('No debe usar la red'); });
+    const estimator = new RouteEstimator();
+    const miraflores = { latitude: -12.1211, longitude: -77.0297 };
+    // Miraflores - Plaza de Armas: 8.3 km en línea recta.
+    assert.deepEqual(await estimator.estimateCoordinates(miraflores, { latitude: -12.0464, longitude: -77.0300 }),
+      { distanceKm: 11.6, durationMinutes: 35 });
+    assert.deepEqual(await estimator.estimateCoordinates(miraflores, miraflores), { distanceKm: 0, durationMinutes: 0 });
+    await assert.rejects(estimator.estimateCoordinates(miraflores, { latitude: -13.5320, longitude: -71.9675 }),
+      error => error.status === 400 && /fuera de la zona/.test(error.message));
+  } finally {
+    if (previous === undefined) delete process.env.OSRM_ENABLED;
+    else process.env.OSRM_ENABLED = previous;
+  }
+});
+
 test('explica que OSRM local debe estar activo cuando no se puede calcular la ruta', async t => {
   await withMapEnvironment(async () => {
     t.mock.method(globalThis, 'fetch', async () => { throw new Error('connection refused'); });

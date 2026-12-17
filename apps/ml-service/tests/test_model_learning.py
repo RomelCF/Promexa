@@ -62,7 +62,8 @@ def test_endpoint_uses_learned_model_and_reports_trained_mode():
                 {"id": "match", "name": "Match", "tags": ["art"]},
             ],
         }
-        response = TestClient(main.app).post("/recommendations/users", json=body)
+        response = TestClient(main.app).post("/recommendations/users", json=body,
+            headers={"x-internal-token": "internal_ml_service_token"})
     finally:
         main.ACTIVE_MODEL = previous_model
 

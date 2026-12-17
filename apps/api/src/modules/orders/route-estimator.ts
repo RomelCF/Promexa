@@ -27,6 +27,7 @@ export class RouteEstimator {
   async estimateCoordinates(origin: Coordinates, destination: Coordinates): Promise<RouteEstimate> {
     this.validateCoordinates(origin);
     this.validateCoordinates(destination);
+    if (process.env.OSRM_ENABLED === 'false') return this.approximateRoute(origin, destination);
     const baseUrl = this.localBaseUrl('OSRM_BASE_URL', 'http://localhost:5000');
     const routeUrl = new URL(
       `${baseUrl}/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`,
@@ -54,6 +55,19 @@ export class RouteEstimator {
       distanceKm: Math.round(distance / 100) / 10,
       durationMinutes: Math.ceil(duration / 60),
     };
+  }
+
+  // shortcut: línea recta x1.4 a 20 km/h (tráfico urbano de Lima), no sigue calles; usar OSRM si se necesita la ruta real.
+  private approximateRoute(origin: Coordinates, destination: Coordinates): RouteEstimate {
+    const rad = Math.PI / 180;
+    const a = Math.sin((destination.latitude - origin.latitude) * rad / 2) ** 2
+      + Math.cos(origin.latitude * rad) * Math.cos(destination.latitude * rad)
+      * Math.sin((destination.longitude - origin.longitude) * rad / 2) ** 2;
+    const straightKm = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+    // Como OSRM con el extracto de Lima: fuera de la zona no hay pedido.
+    if (straightKm > 100) throw new BadRequestException('El punto de entrega está fuera de la zona de envío');
+    const distanceKm = straightKm * 1.4;
+    return { distanceKm: Math.round(distanceKm * 10) / 10, durationMinutes: Math.ceil(distanceKm / 20 * 60) };
   }
 
   async reverseGeocode(latitude: number, longitude: number): Promise<string | null> {

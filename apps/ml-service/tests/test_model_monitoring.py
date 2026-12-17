@@ -28,7 +28,8 @@ def test_recommendation_exports_drift_signals_tagged_with_model_version():
             'candidates': [{'id': 'ana', 'name': 'Ana', 'mutual_count': 3, 'tags': ['cafe'], 'location': 'Lima'},
                            {'id': 'beto', 'name': 'Beto', 'mutual_count': 0}]}
     # Act
-    response = TestClient(app).post('/recommendations/users', json=body)
+    response = TestClient(app).post('/recommendations/users', json=body,
+        headers={'x-internal-token': 'internal_ml_service_token'})
     # Assert
     assert response.status_code == 200
     assert response.json()['model_version'] == HEURISTIC_MODEL_VERSION

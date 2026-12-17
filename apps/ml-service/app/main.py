@@ -122,7 +122,7 @@ class RecommendationResponse(BaseModel):
 
 def verify_internal_token(x_internal_token: Optional[str] = Header(None)):
     expected_token = os.getenv("ML_INTERNAL_API_KEY", "internal_ml_service_token")
-    if x_internal_token and x_internal_token != expected_token:
+    if x_internal_token != expected_token:
         raise HTTPException(status_code=403, detail="Invalid internal token")
     return True
 

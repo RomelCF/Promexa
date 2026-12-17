@@ -8,7 +8,7 @@ export async function GET(request: Request) {
     const res = await fetch(`${backendUrl}/auth/me`, {
       headers: { Authorization: authorization },
       cache: 'no-store',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(90000), // Render gratuito tarda cerca de un minuto en despertar
     });
     return NextResponse.json(await res.json(), { status: res.status });
   } catch {

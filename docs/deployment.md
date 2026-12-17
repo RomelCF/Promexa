@@ -9,7 +9,9 @@
 
 Neo4j y Redis no se despliegan: las recomendaciones usan PostgreSQL como respaldo (`NEO4J_ENABLED=false`) y con una sola instancia el chat no necesita Redis.
 
-Las tres cuentas se crean con "Continue with GitHub". El repositorio debe ser visible para Render y Vercel.
+Los mapas (OSRM y Nominatim) tampoco se despliegan: con `OSRM_ENABLED=false` los envíos estiman distancia y hora de llegada por cálculo aproximado. El nombre de la dirección no se completa solo: el negocio lo escribe y el comprador usa el punto del mapa.
+
+Las tres cuentas se crean con "Continue with GitHub". El repositorio debe ser visible para Render y Vercel. Vercel Hobby solo importa repositorios propios: despliega el dueño del repositorio o se usa un fork.
 
 ## 1. Supabase: imágenes
 
@@ -34,7 +36,7 @@ Las tres cuentas se crean con "Continue with GitHub". El repositorio debe ser vi
 
 ## 3. Vercel: web
 
-1. *Add New → Project* → importar el repositorio. **Root Directory: `apps/web`** (framework Next.js detectado).
+1. *Add New → Project* → importar el repositorio. **Root Directory: `apps/web`** (framework Next.js detectado). **Install Command: `npm ci`**, porque hay lockfiles de npm y de pnpm.
 2. Variables de entorno:
 
 | Variable | Valor |

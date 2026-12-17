@@ -227,16 +227,13 @@ def test_invalid_internal_token_returns_403():
     assert response.status_code == 403
 
 
-def test_missing_token_is_allowed_by_default():
-    """
-    Sin token, el endpoint acepta la petición.
-    Comportamiento documentado: token es opcional para compatibilidad interna.
-    """
+def test_missing_token_returns_403():
+    """Sin token también se rechaza: en producción el servicio tiene una URL pública."""
     response = client.post(
         "/recommendations/users",
         json={"user_id": "alice", "candidates": []},
     )
-    assert response.status_code == 200
+    assert response.status_code == 403
 
 
 # ---------------------------------------------------------------------------

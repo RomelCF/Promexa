@@ -3,6 +3,10 @@ import 'dotenv/config';
 if (!process.env.PUBLIC_API_URL && process.env.RENDER_EXTERNAL_URL) {
   process.env.PUBLIC_API_URL = `${process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '')}/api/v1`;
 }
+// Una "/" final copiada del navegador rompe CORS y la URL del ml-service sin dar un error claro.
+for (const key of ['CORS_ORIGIN', 'ML_SERVICE_URL']) {
+  if (process.env[key]) process.env[key] = process.env[key].trim().replace(/\/+$/, '');
+}
 import { startTelemetry } from './observability/telemetry';
 import { JsonLogger } from './observability/json.logger';
 import { httpObservability } from './observability/http-observability';

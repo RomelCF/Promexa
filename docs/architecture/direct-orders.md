@@ -45,6 +45,8 @@ Las reglas viven en `apps/api/src/modules/orders/domain/order.ts` (función pura
 - El envío geocodifica ambas direcciones y calcula una ruta en **servicios autoalojados**: `NOMINATIM_BASE_URL` (por defecto `http://localhost:8080`) y `OSRM_BASE_URL` (por defecto `http://localhost:5000`). No se envían direcciones a proveedores externos. La configuración solo acepta hosts locales o nombres de servicio `nominatim`/`osrm`.
 - Para que el cálculo funcione, esos servicios deben estar ejecutándose con datos de mapas de Perú. Si no están disponibles o una dirección no se puede ubicar, la compra se rechaza con un error visible; no se guarda una ETA inventada. La ETA aproximada suma la duración de la ruta y el tiempo de preparación, sin incluir tráfico en tiempo real.
 
+- **Sin OSRM (`OSRM_ENABLED=false`, usado en Render):** la ruta se estima dentro del API con la distancia en línea recta × 1.4 a 20 km/h, sin enviar ubicaciones a terceros. Es menos precisa porque no sigue las calles. Los puntos a más de 100 km del negocio se rechazan.
+
 ### Preparar rutas locales para Lima
 
 En Windows, desde la raíz del repositorio, ejecutar:
