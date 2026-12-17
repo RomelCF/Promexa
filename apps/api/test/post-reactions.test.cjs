@@ -34,26 +34,19 @@ test('Siguiendo muestra solo amigos y negocios seguidos; un usuario nuevo no ve 
   const author = id => ({ id, name: id, avatar: null, profileType: id.startsWith('tienda') ? 'business' : 'personal', isVerified: false });
   const posts = ['ana', 'tienda-seguida', 'tienda-ajena', 'nuevo'].map(id => ({ id: 'post-' + id, authorId: id, author: author(id),
     category: 'following', tags: [], comments: [], likes: 0, likedBy: [], bookmarkedBy: [], createdAt: new Date(), content: '' }));
-  const links = [
-    { requesterId: 'beto', addresseeId: 'ana' },            // amistad entre personas (beto la recibió)
-    { requesterId: 'beto', addresseeId: 'tienda-seguida' }, // beto sigue a este negocio
-  ];
-  let friendshipWhere;
+  const friendships = [{ requesterId: 'beto', addresseeId: 'ana', status: 'ACCEPTED' }];
+  const follows = [{ followerId: 'beto', followingId: 'tienda-seguida' }, { followerId: 'beto', followingId: 'ana' }];
   const prisma = {
-    friendship: { findMany: async ({ where }) => {
-      friendshipWhere = where;
-      const [asRequester, asAddressee] = where.OR;
-      return links.filter(l => l.requesterId === asRequester.requesterId || l.addresseeId === asAddressee.addresseeId);
-    } },
+    friendship: { findMany: async ({ where }) => friendships.filter(l => l.status === where.status
+      && (l.requesterId === where.OR[0].requesterId || l.addresseeId === where.OR[1].addresseeId)) },
+    follow: { findMany: async ({ where }) => follows.filter(f => f.followerId === where.followerId) },
     post: { findMany: async ({ where }) => posts.filter(p => !where.authorId || where.authorId.in.includes(p.authorId)) },
   };
   const service = new PostsService(prisma);
   const ids = async viewer => (await service.findAll('following', viewer)).map(p => p.authorId).sort();
-  assert.deepEqual(await ids('beto'), ['ana', 'tienda-seguida']); // amiga + negocio seguido; no tienda-ajena
+  assert.deepEqual(await ids('beto'), ['ana', 'tienda-seguida']); // amiga (y seguida, sin repetir) + negocio seguido; no tienda-ajena
   assert.deepEqual(await ids('nuevo'), []);
-  assert.equal(friendshipWhere.status, 'ACCEPTED');
-  // Recibida solo cuenta entre personas: los seguidores de un negocio no aparecen en su "Siguiendo".
-  assert.deepEqual(friendshipWhere.OR[1], { addresseeId: 'nuevo', requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } });
+  assert.deepEqual(await ids('tienda-seguida'), [], 'que te sigan no te hace ver sus publicaciones');
   assert.equal((await service.findAll('ml-graph', 'nuevo')).length, 4);
 });
 

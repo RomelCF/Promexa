@@ -49,6 +49,8 @@ model User {
 
   sentFriendRequests     Friendship[] @relation("SentFriendships")
   receivedFriendRequests Friendship[] @relation("ReceivedFriendships")
+  following              Follow[]     @relation("Following")
+  followers              Follow[]     @relation("Followers")
   recommendationViews   RecommendationImpression[] @relation("RecommendationViewer")
   recommendationCandidates RecommendationImpression[] @relation("RecommendationCandidate")
   posts                  Post[]       @relation("UserPosts")
@@ -101,6 +103,21 @@ model Friendship {
   @@unique([requesterId, addresseeId])
   @@index([addresseeId, status])
   @@map("friendships")
+}
+
+// Seguir es dirigido y separado de la amistad: cualquier perfil puede seguir a otro (personas y negocios).
+model Follow {
+  id          String   @id @default(uuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower    User     @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followingId])
+  @@map("follows")
 }
 
 model RecommendationImpression {

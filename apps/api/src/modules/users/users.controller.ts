@@ -48,10 +48,10 @@ export class UsersController {
   getFollowing(@Request() req) { return this.usersService.getFollowing(req.user.userId); }
 
   @Post(':id/follow')
-  follow(@Param('id') id: string, @Request() req) { return this.usersService.followBusiness(req.user.userId, id); }
+  follow(@Param('id') id: string, @Request() req) { return this.usersService.follow(req.user.userId, id); }
 
   @Delete(':id/follow')
-  unfollow(@Param('id') id: string, @Request() req) { return this.usersService.unfollowBusiness(req.user.userId, id); }
+  unfollow(@Param('id') id: string, @Request() req) { return this.usersService.unfollow(req.user.userId, id); }
 
   @Get('search')
   async search(@Query('q') query: string, @Request() req) {

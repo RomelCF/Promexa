@@ -1,5 +1,28 @@
 import { PrismaService } from '../../database/postgres/prisma.service';
 
+/** Amigos aceptados (solo entre personas: friendships ya no guarda relaciones con negocios). */
+export async function friendIds(prisma: PrismaService, userId: string) {
+  const rows = await prisma.friendship.findMany({
+    where: { status: 'ACCEPTED', OR: [{ requesterId: userId }, { addresseeId: userId }] },
+    select: { requesterId: true, addresseeId: true },
+  });
+  return rows.map(row => (row.requesterId === userId ? row.addresseeId : row.requesterId));
+}
+
+/** De quién ve publicaciones en "Siguiendo": amigos y perfiles que sigue. */
+export async function followedIds(prisma: PrismaService, userId: string) {
+  const [friends, follows] = await Promise.all([friendIds(prisma, userId),
+    prisma.follow.findMany({ where: { followerId: userId }, select: { followingId: true } })]);
+  return [...new Set([...friends, ...follows.map(row => row.followingId)])];
+}
+
+/** A quién se avisa de una publicación o producto nuevo: amigos y seguidores. */
+export async function audienceIds(prisma: PrismaService, userId: string) {
+  const [friends, follows] = await Promise.all([friendIds(prisma, userId),
+    prisma.follow.findMany({ where: { followingId: userId }, select: { followerId: true } })]);
+  return [...new Set([...friends, ...follows.map(row => row.followerId)])];
+}
+
 // A follow never grants permission to send a message on behalf of a business.
 export async function canMessage(prisma: PrismaService, senderId: string, recipientId: string, productId?: string) {
   if (senderId === recipientId) return false;

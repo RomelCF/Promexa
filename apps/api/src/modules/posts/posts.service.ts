@@ -1,6 +1,7 @@
 import { JsonLogger } from '../../observability/json.logger';
 ﻿import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
+import { audienceIds, followedIds } from '../users/relationship-policy';
 
 export interface Comment {
   id: string;
@@ -93,25 +94,11 @@ export class PostsService {
     referenceId?: string,
   ): Promise<void> {
     try {
-      const friendships = await this.prisma.friendship.findMany({
-        where: {
-          status: 'ACCEPTED',
-          OR: [
-            { requesterId: actorId, requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } },
-            { addresseeId: actorId, requester: { profileType: 'personal' } },
-          ],
-        },
-        select: { requesterId: true, addresseeId: true },
-      });
-
-      const friendIds = friendships.map((f) =>
-        f.requesterId === actorId ? f.addresseeId : f.requesterId,
-      );
-
-      if (!friendIds.length) return;
+      const recipients = await audienceIds(this.prisma, actorId);
+      if (!recipients.length) return;
 
       await this.prisma.notification.createMany({
-        data: friendIds.map((userId) => ({
+        data: recipients.map((userId) => ({
           userId,
           actorId,
           type,
@@ -126,23 +113,11 @@ export class PostsService {
     }
   }
 
-  /** Amigos aceptados y negocios que el usuario sigue. Los seguidores de un negocio no cuentan para el negocio. */
-  private async followedAuthorIds(viewerId: string) {
-    const links = await this.prisma.friendship.findMany({
-      where: { status: 'ACCEPTED', OR: [
-        { requesterId: viewerId },
-        { addresseeId: viewerId, requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } },
-      ] },
-      select: { requesterId: true, addresseeId: true },
-    });
-    return links.map(link => (link.requesterId === viewerId ? link.addresseeId : link.requesterId));
-  }
-
   async findAll(category: string | undefined, viewerId: string): Promise<Post[]> {
     const where =
       category === 'following'
         // Toda publicación se guarda con category 'following': la pestaña se filtra por a quién sigue el usuario.
-        ? { authorId: { in: await this.followedAuthorIds(viewerId) } }
+        ? { authorId: { in: await followedIds(this.prisma, viewerId) } }
         : category && category !== 'ml-graph' && category !== 'all'
         ? { category }
         : {};

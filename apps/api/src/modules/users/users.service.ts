@@ -322,21 +322,20 @@ export class UsersService implements OnModuleInit {
     return friendships.map(f => f.requesterId === userId ? f.addressee : f.requester);
   }
 
-  // Existing accepted personal -> business rows are directed follows, not friendships.
   async getFollowers(userId: string) {
-    const rows = await this.prisma.friendship.findMany({
-      where: { addresseeId: userId, status: 'ACCEPTED', requester: { profileType: 'personal' }, addressee: { profileType: 'business' } },
-      include: { requester: { select: { id: true, name: true, avatar: true, profileType: true, isVerified: true } } },
+    const rows = await this.prisma.follow.findMany({
+      where: { followingId: userId }, orderBy: { createdAt: 'desc' },
+      include: { follower: { select: { id: true, name: true, avatar: true, profileType: true, isVerified: true } } },
     });
-    return Promise.all(rows.map(async row => ({ ...row.requester, canMessage: await canMessage(this.prisma, userId, row.requesterId) })));
+    return Promise.all(rows.map(async row => ({ ...row.follower, canMessage: await canMessage(this.prisma, userId, row.followerId) })));
   }
 
   async getFollowing(userId: string) {
-    const rows = await this.prisma.friendship.findMany({
-      where: { requesterId: userId, status: 'ACCEPTED', requester: { profileType: 'personal' }, addressee: { profileType: 'business' } },
-      include: { addressee: { select: { id: true, name: true, avatar: true, profileType: true, isVerified: true } } },
+    const rows = await this.prisma.follow.findMany({
+      where: { followerId: userId }, orderBy: { createdAt: 'desc' },
+      include: { following: { select: { id: true, name: true, avatar: true, profileType: true, isVerified: true } } },
     });
-    return rows.map(row => row.addressee);
+    return rows.map(row => row.following);
   }
 
   async getRecommendedFriends(currentUserId: string) {
@@ -594,16 +593,29 @@ export class UsersService implements OnModuleInit {
     return this.friendRequests.send(currentUserId, targetId, recommendationImpressionId);
   }
 
-  async followBusiness(currentUserId: string, targetId: string) {
-    const target = await this.findById(targetId);
-    if (!target || target.profileType !== 'business') throw new BadRequestException('Solo se puede seguir a negocios');
-    return this.sendFriendRequest(currentUserId, targetId);
+  /** Cualquier perfil puede seguir a otro (personas y negocios); es dirigido e inmediato. */
+  async follow(currentUserId: string, targetId: string) {
+    if (currentUserId === targetId) throw new BadRequestException('No puedes seguirte a ti mismo');
+    const [current, target] = await Promise.all([this.findById(currentUserId), this.findById(targetId)]);
+    if (!current || !target) throw new NotFoundException('Usuario no encontrado');
+    try {
+      await this.prisma.$transaction(async tx => {
+        const follow = await tx.follow.create({ data: { followerId: currentUserId, followingId: targetId } });
+        // Misma vía que las solicitudes de amistad: el outbox entrega la notificación aunque falle después.
+        await tx.notificationOutbox.create({ data: { type: 'friendship.notification.v1', payload: {
+          userId: targetId, actorId: currentUserId, type: 'NEW_FOLLOWER', friendshipId: follow.id,
+          message: target.profileType === 'business' ? 'ha comenzado a seguir tu empresa' : 'ha comenzado a seguirte',
+        } } });
+      });
+    } catch (error) {
+      // Ya lo seguía (o doble clic): la restricción única evita el duplicado y una segunda notificación.
+      if (error?.code !== 'P2002') throw error;
+    }
+    return { message: `Ahora sigues a ${target.name}`, status: 'FOLLOWING', isFollowing: true };
   }
 
-  async unfollowBusiness(currentUserId: string, targetId: string) {
-    const relation = await this.getRelationshipStatus(currentUserId, targetId);
-    if (!relation.canFollow) throw new BadRequestException('Solo las personas pueden seguir negocios');
-    await this.prisma.friendship.deleteMany({ where: { requesterId: currentUserId, addresseeId: targetId } });
+  async unfollow(currentUserId: string, targetId: string) {
+    await this.prisma.follow.deleteMany({ where: { followerId: currentUserId, followingId: targetId } });
     return { status: 'NONE', isFollowing: false };
   }
 
@@ -614,25 +626,28 @@ export class UsersService implements OnModuleInit {
       targetProfileType: target.profileType,
       isBusiness: target.profileType === 'business',
       canRequestFriendship: currentUserId !== targetId && current.profileType === 'personal' && target.profileType === 'personal',
-      canFollow: currentUserId !== targetId && current.profileType === 'personal' && target.profileType === 'business',
+      canFollow: currentUserId !== targetId,
       canMessage: await canMessage(this.prisma, currentUserId, targetId),
     };
-    if (currentUserId === targetId) return { status: 'SELF', ...capabilities };
-    const friendship = await this.prisma.friendship.findFirst({ where: { OR: [
-      { requesterId: currentUserId, addresseeId: targetId },
-      { requesterId: targetId, addresseeId: currentUserId },
-    ] } });
+    if (currentUserId === targetId) return { status: 'SELF', isFollowing: false, followsYou: false, ...capabilities };
+    const pair = (followerId: string, followingId: string) => ({ followerId_followingId: { followerId, followingId } });
+    const [friendship, following, follower] = await Promise.all([
+      capabilities.canRequestFriendship ? this.prisma.friendship.findFirst({ where: { OR: [
+        { requesterId: currentUserId, addresseeId: targetId },
+        { requesterId: targetId, addresseeId: currentUserId },
+      ] } }) : null,
+      this.prisma.follow.findUnique({ where: pair(currentUserId, targetId) }),
+      this.prisma.follow.findUnique({ where: pair(targetId, currentUserId) }),
+    ]);
+    // Entre personas, status describe la amistad; con un negocio de por medio, el seguimiento.
     let status = 'NONE';
     if (friendship && friendship.status !== 'REJECTED') {
-      if (current.profileType === 'personal' && target.profileType === 'personal') {
-        status = friendship.status === 'ACCEPTED' ? 'FRIENDS' : friendship.requesterId === currentUserId ? 'SENT' : 'RECEIVED';
-      } else if (friendship.status === 'ACCEPTED' && friendship.requesterId === currentUserId && capabilities.canFollow) {
-        status = 'FOLLOWING';
-      } else if (friendship.status === 'ACCEPTED' && friendship.requesterId === targetId && current.profileType === 'business' && target.profileType === 'personal') {
-        status = 'FOLLOWER';
-      }
+      status = friendship.status === 'ACCEPTED' ? 'FRIENDS' : friendship.requesterId === currentUserId ? 'SENT' : 'RECEIVED';
+    } else if (!capabilities.canRequestFriendship) {
+      status = following ? 'FOLLOWING' : follower ? 'FOLLOWER' : 'NONE';
     }
-    return { status, friendshipId: status === 'NONE' ? undefined : friendship?.id, ...capabilities };
+    return { status, friendshipId: friendship && status !== 'NONE' ? friendship.id : undefined,
+      isFollowing: Boolean(following), followsYou: Boolean(follower), ...capabilities };
   }
 
   async getPendingFriendRequests(userId: string) {
@@ -805,8 +820,9 @@ export class UsersService implements OnModuleInit {
           select: {
             posts: true,
             products: true,
-            sentFriendRequests: { where: { status: 'ACCEPTED', requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } } },
-            receivedFriendRequests: { where: { status: 'ACCEPTED', requester: { profileType: 'personal' } } },
+            sentFriendRequests: { where: { status: 'ACCEPTED' } },
+            receivedFriendRequests: { where: { status: 'ACCEPTED' } },
+            followers: true,
           },
         },
       },

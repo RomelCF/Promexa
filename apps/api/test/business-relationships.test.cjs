@@ -17,7 +17,7 @@ function fixture() {
     store: { id: 'store', name: 'Store', profileType: 'business' },
     shop: { id: 'shop', name: 'Shop', profileType: 'business' },
   };
-  const relations = [], messages = [], notifications = [];
+  const relations = [], messages = [], notifications = [], follows = [];
   const queued = [];
   const matches = (row, where) => Object.entries(where).every(([key, value]) =>
     key === 'OR' ? value.some(part => matches(row, part))
@@ -46,6 +46,16 @@ function fixture() {
       update: async ({ where, data }) => Object.assign(relations.find(row => row.id === where.id), data),
       deleteMany: async ({ where }) => { for (let i = relations.length - 1; i >= 0; i--) if (matches(relations[i], where)) relations.splice(i, 1); },
     },
+    follow: {
+      create: async ({ data }) => {
+        if (follows.some(row => row.followerId === data.followerId && row.followingId === data.followingId)) throw Object.assign(new Error('unique'), { code: 'P2002' });
+        const row = { id: `f${follows.length}`, ...data }; follows.push(row); return row;
+      },
+      findUnique: async ({ where: { followerId_followingId: key } }) => follows.find(row => row.followerId === key.followerId && row.followingId === key.followingId) || null,
+      findMany: async ({ where }) => follows.filter(row => Object.entries(where).every(([key, value]) => row[key] === value))
+        .map(row => ({ ...row, follower: users[row.followerId], following: users[row.followingId] })),
+      deleteMany: async ({ where }) => { for (let i = follows.length - 1; i >= 0; i--) if (follows[i].followerId === where.followerId && follows[i].followingId === where.followingId) follows.splice(i, 1); },
+    },
     recommendationImpression: {
       findFirst: async () => null,
       update: async () => null,
@@ -57,7 +67,7 @@ function fixture() {
   };
   const repository = new PrismaFriendRequestRepository(prisma);
   const requests = new FriendRequestsFacade(new SendFriendRequestUseCase(repository), new RespondFriendRequestUseCase(repository));
-  return { users: new UsersService(prisma, requests), chat: new ChatService(prisma), relations, messages, notifications, queued, prisma };
+  return { users: new UsersService(prisma, requests), chat: new ChatService(prisma), relations, follows, messages, notifications, queued, prisma };
 }
 
 test('personal accounts use pending requests and mutual acceptance', async () => {
@@ -72,35 +82,80 @@ test('personal accounts use pending requests and mutual acceptance', async () =>
 
 test('following a business is directed, immediate, idempotent and separate from friends', async () => {
   const f = fixture();
-  assert.equal((await f.users.followBusiness('alice', 'store')).status, 'FOLLOWING');
-  assert.equal((await f.users.followBusiness('alice', 'store')).status, 'FOLLOWING');
-  assert.equal(f.relations.length, 1);
+  assert.equal((await f.users.follow('alice', 'store')).status, 'FOLLOWING');
+  assert.equal((await f.users.follow('alice', 'store')).status, 'FOLLOWING');
+  assert.equal(f.follows.length, 1);
+  assert.equal(f.relations.length, 0);
+  assert.equal(f.queued.length, 1, 'seguir dos veces no notifica dos veces');
   assert.equal(f.queued[0].payload.type, 'NEW_FOLLOWER');
+  assert.equal(f.queued[0].payload.friendshipId, f.follows[0].id);
   assert.equal(f.notifications.length, 0);
   assert.deepEqual(await f.users.getFriends('alice'), []);
   assert.deepEqual(await f.users.getFriends('store'), []);
   assert.equal((await f.users.getFollowers('store'))[0].id, 'alice');
   assert.equal((await f.users.getFollowing('alice'))[0].id, 'store');
-  assert.equal((await f.users.getRelationshipStatus('store', 'alice')).status, 'FOLLOWER');
-  await f.users.unfollowBusiness('alice', 'store');
+  const fromStore = await f.users.getRelationshipStatus('store', 'alice');
+  assert.equal(fromStore.status, 'FOLLOWER');
+  assert.equal(fromStore.followsYou, true);
+  assert.equal(fromStore.isFollowing, false);
+  await f.users.unfollow('alice', 'store');
   assert.equal((await f.users.getRelationshipStatus('alice', 'store')).status, 'NONE');
 });
 
-test('business cannot send requests, follow profiles or accept old requests', async () => {
+test('a business profile offers only Seguir; nobody adds a business as a friend', async () => {
+  const f = fixture();
+  const alice = await f.users.getRelationshipStatus('alice', 'store');
+  assert.equal(alice.canFollow, true);
+  assert.equal(alice.canRequestFriendship, false);
+  await assert.rejects(f.users.sendFriendRequest('alice', 'store'), error => error.status === 400);
+  assert.equal(f.relations.length, 0);
+});
+
+test('businesses follow businesses and people, but cannot send or accept friend requests', async () => {
   const f = fixture();
   await assert.rejects(f.users.sendFriendRequest('store', 'alice'), error => error.status === 400);
-  await assert.rejects(f.users.followBusiness('store', 'shop'), error => error.status === 400);
-  await assert.rejects(f.users.followBusiness('alice', 'bob'), error => error.status === 400);
+  const toShop = await f.users.getRelationshipStatus('store', 'shop');
+  assert.equal(toShop.canFollow, true);
+  assert.equal(toShop.canRequestFriendship, false);
+  assert.equal((await f.users.follow('store', 'shop')).status, 'FOLLOWING');
+  assert.equal((await f.users.follow('store', 'alice')).status, 'FOLLOWING');
+  assert.equal((await f.users.follow('shop', 'store')).status, 'FOLLOWING');
+  assert.equal((await f.users.getRelationshipStatus('store', 'shop')).status, 'FOLLOWING');
+  assert.deepEqual((await f.users.getFollowing('store')).map(u => u.id).sort(), ['alice', 'shop']);
+  assert.deepEqual((await f.users.getFollowers('store')).map(u => u.id), ['shop']);
+  assert.equal(f.queued.find(e => e.payload.userId === 'alice').payload.message, 'ha comenzado a seguirte');
+  assert.equal(f.queued.find(e => e.payload.userId === 'shop').payload.message, 'ha comenzado a seguir tu empresa');
+  await assert.rejects(f.users.follow('store', 'store'), error => error.status === 400);
+  await assert.rejects(f.users.follow('store', 'missing'), error => error.status === 404);
   f.relations.push({ id: 'old', requesterId: 'alice', addresseeId: 'store', status: 'PENDING' });
   await assert.rejects(f.users.acceptFriendRequest('old', 'store'), error => error.status === 400);
   assert.deepEqual(await f.users.getRecommendedFriends('store'), []);
+});
+
+test('people can both befriend and follow each other, independently', async () => {
+  const f = fixture();
+  const toBob = await f.users.getRelationshipStatus('alice', 'bob');
+  assert.equal(toBob.canFollow, true);
+  assert.equal(toBob.canRequestFriendship, true);
+  await f.users.follow('alice', 'bob');
+  let relation = await f.users.getRelationshipStatus('alice', 'bob');
+  assert.equal(relation.status, 'NONE', 'seguir no es una solicitud de amistad');
+  assert.equal(relation.isFollowing, true);
+  assert.equal((await f.users.sendFriendRequest('alice', 'bob')).status, 'REQUEST_SENT');
+  relation = await f.users.getRelationshipStatus('alice', 'bob');
+  assert.equal(relation.status, 'SENT');
+  assert.equal(relation.isFollowing, true);
+  await f.users.unfollow('alice', 'bob');
+  assert.equal((await f.users.getRelationshipStatus('alice', 'bob')).status, 'SENT', 'dejar de seguir no toca la solicitud');
+  assert.deepEqual(await f.users.getFriends('alice'), []);
 });
 
 test('person may initiate contact without following; business may reply only after receiving a message', async () => {
   const f = fixture();
   assert.equal(await f.chat.canContact('alice', 'store'), true);
   assert.equal(await f.chat.canContact('store', 'alice'), false);
-  await f.users.followBusiness('alice', 'store');
+  await f.users.follow('alice', 'store');
+  await f.users.follow('store', 'alice');
   assert.equal(await f.chat.canContact('store', 'alice'), false);
   // Old outbound history and product context must not bypass the rule.
   f.messages.push({ senderId: 'store', recipientId: 'alice' });
@@ -126,7 +181,7 @@ test('gateway cannot use legacy business friendships to bypass send or typing pe
 
 test('followers do not become chat contacts until a conversation exists; old outbound history stays read-only', async () => {
   const f = fixture();
-  await f.users.followBusiness('alice', 'store');
+  await f.users.follow('alice', 'store');
   assert.deepEqual(await f.chat.contacts('store'), []);
   assert.deepEqual(await f.chat.contacts('alice'), []);
   f.messages.push({ senderId: 'store', recipientId: 'alice' });
@@ -138,13 +193,13 @@ test('followers do not become chat contacts until a conversation exists; old out
   assert.equal((await f.chat.contacts('alice'))[0].canMessage, true);
 });
 
-test('old reversed business relations are not counted as follows and can be replaced by explicit personal consent', async () => {
+test('legacy friendship rows with a business are neither friendships nor follows', async () => {
   const f = fixture();
   f.relations.push({ id: 'old', requesterId: 'store', addresseeId: 'alice', status: 'ACCEPTED' });
   assert.equal((await f.users.getRelationshipStatus('alice', 'store')).status, 'NONE');
   assert.deepEqual(await f.users.getFollowers('store'), []);
-  await f.users.followBusiness('alice', 'store');
-  assert.equal(f.relations[0].requesterId, 'alice');
+  await f.users.follow('alice', 'store');
+  assert.equal(f.follows[0].followerId, 'alice');
   assert.equal((await f.users.getRelationshipStatus('alice', 'store')).status, 'FOLLOWING');
 });
 

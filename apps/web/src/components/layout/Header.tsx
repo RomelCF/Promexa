@@ -569,7 +569,7 @@ export default function Header() {
 
                             {req.type === 'NEW_FOLLOWER' ? (
                               <div className="space-y-2">
-                                <p className="text-xs text-emerald-700">Ha comenzado a seguir tu negocio.</p>
+                                <p className="text-xs text-emerald-700">{user?.profileType === 'business' ? 'Ha comenzado a seguir tu negocio.' : 'Ha comenzado a seguirte.'}</p>
                                 <button type="button" onClick={() => handleDismissNotification(req.id)} className="text-xs text-outline">Descartar</button>
                               </div>
                             ) : req.type === 'FRIEND_ACCEPTED' ? (

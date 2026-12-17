@@ -34,7 +34,7 @@ export async function GET(request: Request) {
         avatarColor: business ? 'bg-primary text-on-primary' : 'bg-secondary-fixed text-on-secondary-fixed',
         stats: {
           friends: business ? 0 : (user._count?.sentFriendRequests || 0) + (user._count?.receivedFriendRequests || 0),
-          followers: business ? user._count?.receivedFriendRequests || 0 : 0,
+          followers: user._count?.followers || 0,
           posts: user._count?.posts || 0, products: user._count?.products || 0,
         },
       };

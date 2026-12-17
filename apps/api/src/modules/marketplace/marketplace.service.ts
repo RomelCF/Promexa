@@ -1,6 +1,7 @@
 import { JsonLogger } from '../../observability/json.logger';
 import { BadRequestException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../database/postgres/prisma.service';
+import { audienceIds } from '../users/relationship-policy';
 import { CreateProductDto, CreateProductReviewDto, UpdateProductDto, UpdateProductReviewDto } from './dto/product.dto';
 import { localDay } from '../analytics/analytics.service';
 import { interestRange, summarizeInterest } from './interest-metrics';
@@ -38,25 +39,11 @@ export class MarketplaceService {
 
   private async notifyFollowers(actorId: string, actorName: string, productName: string, productId: string): Promise<void> {
     try {
-      const friendships = await this.prisma.friendship.findMany({
-        where: {
-          status: 'ACCEPTED',
-          OR: [
-            { requesterId: actorId, requester: { profileType: 'personal' }, addressee: { profileType: 'personal' } },
-            { addresseeId: actorId, requester: { profileType: 'personal' } },
-          ],
-        },
-        select: { requesterId: true, addresseeId: true },
-      });
-
-      const friendIds = friendships.map((f) =>
-        f.requesterId === actorId ? f.addresseeId : f.requesterId,
-      );
-
-      if (!friendIds.length) return;
+      const recipients = await audienceIds(this.prisma, actorId);
+      if (!recipients.length) return;
 
       await this.prisma.notification.createMany({
-        data: friendIds.map((userId) => ({
+        data: recipients.map((userId) => ({
           userId,
           actorId,
           type: 'NEW_PRODUCT',
