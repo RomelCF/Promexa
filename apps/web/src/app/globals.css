@@ -65,6 +65,7 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Sin forwards: un transform fijo encerraría los menús desplegables dentro de su tarjeta. */
 .animate-fadeIn {
-  animation: fadeIn 0.25s ease-out forwards;
+  animation: fadeIn 0.25s ease-out;
 }
