@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import UserAvatar from '@/components/profile/UserAvatar';
+import { PostContent } from '@/components/feed/PostContent';
 
 export interface Comment {
   id: string;
@@ -415,22 +416,7 @@ export default function GuardadosPage() {
                     </button>
                   </div>
 
-                  <p className="text-on-surface font-body-md whitespace-pre-line leading-relaxed">
-                    {post.content}
-                  </p>
-
-                  {post.tags && post.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {post.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="px-2 py-0.5 rounded-full bg-surface-container text-primary text-xs font-medium"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <PostContent text={post.content} className="text-on-surface font-body-md whitespace-pre-line leading-relaxed" />
 
                   {post.mediaUrl && (
                     <div className="rounded-xl overflow-hidden bg-surface-container-low max-h-[380px] flex items-center justify-center border border-surface-container">

@@ -9,6 +9,7 @@ import UserAvatar from '@/components/profile/UserAvatar';
 import ProfileEditor from '@/components/profile/ProfileEditor';
 import CoverCropper from '@/components/profile/CoverCropper';
 import { uploadImage } from '@/lib/upload-image';
+import { PostContent } from '@/components/feed/PostContent';
 
 export interface UserProfileData {
   user: {
@@ -900,23 +901,7 @@ export default function UserProfileView({ userId }: { userId: string }) {
                     </div>
 
                     {/* Contenido de texto */}
-                    <p className="text-sm text-on-surface whitespace-pre-line leading-relaxed">
-                      {post.content}
-                    </p>
-
-                    {/* Etiquetas */}
-                    {post.tags && post.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {post.tags.map((tag, idx) => (
-                          <span
-                            key={idx}
-                            className="text-xs font-medium text-primary-container hover:underline cursor-pointer"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <PostContent text={post.content} className="text-sm text-on-surface whitespace-pre-line leading-relaxed" />
 
                     {/* Imagen adjunta */}
                     {post.mediaUrl && (

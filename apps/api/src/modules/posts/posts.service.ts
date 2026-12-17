@@ -279,7 +279,7 @@ export class PostsService {
       throw new ForbiddenException('No tienes permiso para editar esta publicacion');
     }
 
-    const matches = content.match(/#[a-zA-Z0-9_]+/g) || [];
+    const matches = content.match(/#[a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ]+/g) || [];
     const newTags = Array.from(new Set([...matches, '__edited__']));
 
     const updated = await this.prisma.post.update({

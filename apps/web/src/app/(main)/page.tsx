@@ -10,6 +10,7 @@ import { uploadImage } from '@/lib/upload-image';
 import UserAvatar from '@/components/profile/UserAvatar';
 import { useAuth } from '@/lib/auth-context';
 import { reportContent } from '@/lib/reports';
+import { PostContent } from '@/components/feed/PostContent';
 
 export interface UserProfileModalData {
   id?: string;
@@ -1257,9 +1258,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Contenido textual */}
-                <p className="font-body-md text-body-md text-on-surface leading-relaxed whitespace-pre-line">
-                  {post.content}
-                </p>
+                <PostContent text={post.content} className="font-body-md text-body-md text-on-surface leading-relaxed whitespace-pre-line" />
 
                 {/* Imagen opcional adjunta */}
                 {post.mediaUrl && (
@@ -1311,20 +1310,6 @@ export default function HomePage() {
                         </Link>)}
                       </div>
                     </div>
-                  </div>
-                )}
-
-                {/* Tags del post */}
-                {post.tags && post.tags.length > 0 && (
-                  <div className="flex items-center gap-2 pt-1 flex-wrap">
-                    {post.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="px-2.5 py-0.5 rounded-full bg-surface-container font-label-sm text-label-sm text-secondary"
-                      >
-                        {tag}
-                      </span>
-                    ))}
                   </div>
                 )}
 
