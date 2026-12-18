@@ -492,15 +492,34 @@ export default function HomePage() {
     }
   };
 
-  // Compartir enlace
-  const handleSharePost = (postId: string) => {
-    if (typeof window !== 'undefined') {
-      const url = `${window.location.origin}/#${postId}`;
-      navigator.clipboard?.writeText(url);
-      showToast('¡Enlace de la publicación copiado al portapapeles!');
-    }
+  // Compartir: hoja nativa en móvil, si no se copia el enlace
+  const handleSharePost = async (postId: string, copyOnly = false) => {
     setActiveMenuPostId(null);
+    const url = `${window.location.origin}/#${postId}`;
+    if (!copyOnly && navigator.share) {
+      try { await navigator.share({ title: 'Publicación en Promexa', url }); return; }
+      catch (e) { if ((e as Error).name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('¡Enlace de la publicación copiado al portapapeles!');
+    } catch {
+      window.prompt('Copia el enlace de la publicación:', url);
+    }
   };
+
+  // Un enlace compartido (/#id) lleva a la publicación cuando el feed termina de cargar
+  const sharedPostScrolled = React.useRef(false);
+  React.useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    const el = id && !sharedPostScrolled.current ? document.getElementById(id) : null;
+    if (!el) return;
+    sharedPostScrolled.current = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('ring-2', 'ring-primary');
+    setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 2500);
+  }, [posts]);
+  const [showGuarantees, setShowGuarantees] = useState(false);
 
   // Ocultar publicación localmente y en localStorage
   const handleHidePost = (postId: string) => {
@@ -1206,7 +1225,7 @@ export default function HomePage() {
                           <button
                             type="button"
                             className="w-full px-3.5 py-2 text-left font-body-md text-sm text-on-surface hover:bg-surface-container flex items-center gap-2.5 transition-colors"
-                            onClick={() => handleSharePost(post.id)}
+                            onClick={() => handleSharePost(post.id, true)}
                           >
                             <span className="material-symbols-outlined text-[19px] text-primary">link</span>
                             <span>Copiar enlace</span>
@@ -1564,13 +1583,12 @@ export default function HomePage() {
               ))}
             </div>
 
-            <button
+            <Link
+              href="/amigos?tab=recommended"
               className="mt-2 text-center py-2 rounded-lg text-primary font-label-md text-label-md hover:bg-surface-container-high transition-colors font-semibold"
-              type="button"
-              onClick={() => showToast('Cargando más personas recomendadas...')}
             >
               Ver más personas sugeridas →
-            </button>
+            </Link>
           </section>
 
           {/* Banner de Comercio Directo */}
@@ -1583,15 +1601,14 @@ export default function HomePage() {
             <p className="font-caption text-caption text-on-surface leading-relaxed">
               Promexa conecta personas y negocios locales sin cobrar comisiones. Todas las entregas y acuerdos se coordinan directamente en el chat.
             </p>
-            <div className="pt-1 flex items-center justify-between">
-              <span
-                className="font-label-sm text-label-sm text-primary font-semibold hover:underline cursor-pointer"
-                onClick={() => showToast('Póliza de garantías P2P Promexa')}
-              >
-                Saber más sobre garantías
-              </span>
+            <button
+              type="button"
+              className="pt-1 flex items-center justify-between w-full text-left font-label-sm text-label-sm text-primary font-semibold hover:underline"
+              onClick={() => setShowGuarantees(true)}
+            >
+              Saber más sobre garantías
               <span className="material-symbols-outlined text-outline text-[16px]">chevron_right</span>
-            </div>
+            </button>
           </div>
         </aside>
       </div>
@@ -1809,6 +1826,34 @@ export default function HomePage() {
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Garantías del comercio directo */}
+      {showGuarantees && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn" onClick={() => setShowGuarantees(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="guarantees-title" className="bg-surface-container-lowest rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-surface-container space-y-4 animate-scaleUp" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-surface-container">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-[22px]">handshake</span>
+                <h3 id="guarantees-title" className="font-headline-sm text-lg font-bold text-on-surface">Cómo te protege Promexa</h3>
+              </div>
+              <button type="button" aria-label="Cerrar" onClick={() => setShowGuarantees(false)} className="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-outline hover:text-on-surface transition-colors">
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <ul className="space-y-3 font-body-md text-sm text-on-surface-variant">
+              <li className="flex gap-2.5"><span className="material-symbols-outlined text-primary text-[20px]">payments</span><span><b className="text-on-surface">Sin comisiones ni pagos dentro de Promexa.</b> El precio y la forma de pago los acuerdas directamente con el vendedor; Promexa no retiene tu dinero.</span></li>
+              <li className="flex gap-2.5"><span className="material-symbols-outlined text-primary text-[20px]">chat</span><span><b className="text-on-surface">Todo queda en el chat.</b> Coordina entregas y condiciones por mensajes para tener registro de lo acordado.</span></li>
+              <li className="flex gap-2.5"><span className="material-symbols-outlined text-primary text-[20px]">local_shipping</span><span><b className="text-on-surface">Pedidos con seguimiento.</b> En Pedidos ves cada estado, desde que el negocio acepta hasta la entrega.</span></li>
+              <li className="flex gap-2.5"><span className="material-symbols-outlined text-[#F59E0B] text-[20px]">flag</span><span><b className="text-on-surface">Denuncia lo sospechoso.</b> Desde el menú de una publicación o producto puedes reportarlo para que el equipo lo revise.</span></li>
+            </ul>
+            <p className="font-caption text-caption text-outline">Consejo: revisa el producto al recibirlo y evita pagar por adelantado a perfiles que no conoces.</p>
+            <div className="flex justify-end gap-2 pt-2">
+              <Link href="/pedidos" className="px-4 py-2 rounded-lg text-sm font-semibold text-primary hover:bg-surface-container transition-colors">Ver mis pedidos</Link>
+              <button type="button" onClick={() => setShowGuarantees(false)} className="px-4 py-2 rounded-lg text-sm font-semibold bg-primary text-on-primary hover:opacity-90 transition-opacity">Entendido</button>
             </div>
           </div>
         </div>

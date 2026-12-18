@@ -370,13 +370,14 @@ export class UsersService implements OnModuleInit {
       posts: { select: { tags: true, location: true }, orderBy: { createdAt: 'desc' as const }, take: 3 },
     };
     const secondDegree = secondDegreeIds.length ? await this.prisma.user.findMany({
-      where: { id: { in: secondDegreeIds }, profileType: 'personal' },
+      where: { id: { in: secondDegreeIds }, profileType: 'personal', role: { not: 'ADMIN' } },
       select: candidateSelect,
     }) : [];
     const otherLimit = LIMIT - secondDegree.length;
     const otherWhere = {
       id: { notIn: [currentUserId, ...friendIds, ...secondDegreeIds] },
       profileType: 'personal' as const,
+      role: { not: 'ADMIN' as const }, // la cuenta de administración no se sugiere como amistad
     };
     const otherCount = otherLimit ? await this.prisma.user.count({ where: otherWhere }) : 0;
     const maxOffset = Math.max(0, otherCount - otherLimit);

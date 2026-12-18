@@ -163,6 +163,11 @@ export default function AmigosPage() {
     }
   }, [token]);
 
+  // /amigos?tab=recommended abre directo las sugerencias (enlace del inicio)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'recommended') setActiveTab('recommended');
+  }, []);
+
   // Carga inicial y periódica
   useEffect(() => {
     if (!user) return;
