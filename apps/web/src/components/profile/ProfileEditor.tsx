@@ -25,6 +25,7 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
   const locationLookupId = React.useRef(0);
   const [businessHours, setBusinessHours] = useState(user?.businessHours || '');
   const [businessPhone, setBusinessPhone] = useState(user?.businessPhone || '');
+  const [businessRuc, setBusinessRuc] = useState(user?.businessRuc || '');
 
   const [photo, setPhoto] = useState<File | null>(null);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -49,6 +50,7 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
     locationLookupId.current += 1;
     setBusinessHours(user?.businessHours || '');
     setBusinessPhone(user?.businessPhone || '');
+    setBusinessRuc(user?.businessRuc || '');
     setPhoto(null);
     setCropFile(null);
     setCoverFile(null);
@@ -113,6 +115,7 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
           businessLongitude,
           businessHours: businessHours.trim() || null,
           businessPhone: businessPhone.trim() || null,
+          businessRuc: businessRuc.trim() || null,
         } : {}),
       });
 
@@ -370,6 +373,31 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
                 />
                 <p className="text-xs text-outline mt-1">
                   Se completa solo como teléfono de contacto al publicar un producto; puedes cambiarlo en cada producto.
+                </p>
+              </div>
+            )}
+
+            {user?.profileType === 'business' && (
+              <div>
+                <label htmlFor="business-ruc" className="block text-sm font-medium text-on-surface">
+                  RUC de la empresa
+                </label>
+                <input
+                  id="business-ruc"
+                  inputMode="numeric"
+                  maxLength={11}
+                  pattern="(10|15|16|17|20)[0-9]{9}"
+                  title="11 dígitos que empiezan con 10, 15, 16, 17 o 20"
+                  value={businessRuc}
+                  onChange={(event) => {
+                    setBusinessRuc(event.target.value.replace(/\D/g, ''));
+                    setSuccess('');
+                  }}
+                  placeholder="Ej. 20123456789"
+                  className="mt-1.5 w-full rounded-xl border border-outline-variant/60 px-3.5 py-2.5 text-sm focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 transition-all outline-none"
+                />
+                <p className="text-xs text-outline mt-1">
+                  Opcional. Solo se guarda en tu perfil; no se usa para emitir comprobantes.
                 </p>
               </div>
             )}

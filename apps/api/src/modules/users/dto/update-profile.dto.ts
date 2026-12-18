@@ -62,4 +62,10 @@ export class UpdateProfileDto {
   @IsString()
   @Matches(/^\+?[0-9][0-9 -]{5,18}$/, { message: 'Escribe un teléfono válido, por ejemplo 987 654 321 o +51 987654321' })
   businessPhone?: string | null;
+
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() || null : value)
+  @IsOptional()
+  @IsString()
+  @Matches(/^(10|15|16|17|20)\d{9}$/, { message: 'El RUC debe tener 11 dígitos y empezar con 10, 15, 16, 17 o 20' })
+  businessRuc?: string | null;
 }

@@ -144,3 +144,25 @@ test('business phone: validated, saved only by businesses and removable', async 
   const personal = new UsersService({ user: { findUnique: async () => ({ profileType: 'personal' }) } });
   await assert.rejects(personal.updateProfile('ana', { ...base, businessPhone: '987654321' }), ForbiddenException);
 });
+
+test('business RUC: 11 digits with a valid prefix, saved only by businesses and removable', async () => {
+  const { ForbiddenException } = require('@nestjs/common');
+  const base = { name: 'Tienda', email: 'tienda@example.com' };
+  assert.equal((await validate({ ...base, businessRuc: ' 20123456789 ' })).businessRuc, '20123456789');
+  assert.equal((await validate({ ...base, businessRuc: '' })).businessRuc, null);
+  for (const businessRuc of ['2012345678', '201234567890', '30123456789', '20-12345678', 'abcdefghijk']) {
+    await assert.rejects(validate({ ...base, businessRuc }));
+  }
+  let update;
+  const service = new UsersService({ user: {
+    findUnique: async () => ({ profileType: 'business' }),
+    update: async args => { update = args; return { id: 'tienda' }; },
+  } });
+  await service.updateProfile('tienda', { ...base, businessRuc: '10456789012' });
+  assert.equal(update.data.businessRuc, '10456789012');
+  assert.equal(update.select.businessRuc, true);
+  await service.updateProfile('tienda', { ...base, businessRuc: null });
+  assert.equal(update.data.businessRuc, null);
+  const personal = new UsersService({ user: { findUnique: async () => ({ profileType: 'personal' }) } });
+  await assert.rejects(personal.updateProfile('ana', { ...base, businessRuc: '20123456789' }), ForbiddenException);
+});

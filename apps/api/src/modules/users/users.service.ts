@@ -89,7 +89,7 @@ export class UsersService implements OnModuleInit {
         businessLatitude: number | null;
         businessLongitude: number | null;
       } | null = null;
-      if (locationChanged || data.businessHours !== undefined || data.businessPhone !== undefined) {
+      if (locationChanged || data.businessHours !== undefined || data.businessPhone !== undefined || data.businessRuc !== undefined) {
         locationProfile = await this.prisma.user.findUnique({
           where: { id: userId },
           select: { profileType: true, businessAddress: true, businessLatitude: true, businessLongitude: true },
@@ -148,6 +148,7 @@ export class UsersService implements OnModuleInit {
       if (data.businessLongitude !== undefined) updateData.businessLongitude = data.businessLongitude;
       if (data.businessHours !== undefined) updateData.businessHours = data.businessHours;
       if (data.businessPhone !== undefined) updateData.businessPhone = data.businessPhone;
+      if (data.businessRuc !== undefined) updateData.businessRuc = data.businessRuc;
 
       return await this.prisma.user.update({
         where: { id: userId },
@@ -165,6 +166,7 @@ export class UsersService implements OnModuleInit {
           businessLongitude: true,
           businessHours: true,
           businessPhone: true,
+          businessRuc: true,
           role: true,
           isVerified: true,
           createdAt: true,
