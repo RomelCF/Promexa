@@ -8,7 +8,10 @@
 ## 1. Visión General del Sistema
 
 Promexa es una plataforma social con marketplace y mensajería en tiempo real.  
-El sistema se compone de **tres servicios independientes** y **cuatro capas de persistencia**:
+El sistema se compone de **tres servicios independientes**. PostgreSQL es la única base obligatoria;
+Neo4j (`NEO4J_ENABLED`) y Redis (`REDIS_WS_ENABLED`) son opcionales y en producción están apagados:
+las recomendaciones usan PostgreSQL como respaldo y el chat corre con una sola instancia.
+Imágenes en S3 (Supabase Storage en producción) y facturación en FlowFacture ([detalle](../billing-flowfacture.md)):
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -25,13 +28,13 @@ El sistema se compone de **tres servicios independientes** y **cuatro capas de p
                              │
           ┌──────────────────┼──────────────────────┐
           │                  │                      │
-    PostgreSQL  ──sync──▶  Neo4j                  Redis
+    PostgreSQL  ──sync──▶  Neo4j (opcional)       Redis (opcional)
    (transaccional,      (grafo social,          (WS broker)
     fuente de verdad)    amigos de amigos)
                              │
                       ML Service
                    FastAPI · Python 3.14
-                   scikit-learn · pandas
+                   scikit-learn · numpy
 ```
 
 ---
@@ -223,7 +226,8 @@ Capa 4: Reglas de negocio en Services (bcrypt limit, CQS, etc.)
 | `@nestjs/platform-express ^10.x` | `multer ^1.4.5` | 1.4.5-lts | **Bajo** — versión LTS; vulnerabilidades históricas de path traversal ya mitigadas por `StorageService.validateKey`. |
 | `@nestjs/websockets ^10.x` | `socket.io ^4.x` → `engine.io ^6.x` | engine.io 6.x | **Bajo** — `engine.io` históricamente tuvo CVEs de DoS; v6 está parchado. |
 | `@prisma/client ^5.x` | `@prisma/engines` (binarios Rust) | 5.22.x | **Bajo** — binarios descargados en `postinstall`; requiere acceso a internet en build. En CI puede ser lento. |
-| `redis ^6.x` | `@node-redis/client` | 6.x | **Bajo** — librería oficial de Redis; mantenida activamente. |
+| `redis ^6.x` | `@node-redis/client` | 6.x | **Bajo** — librería oficial de Redis; mantenida activamente. Solo se carga con `REDIS_WS_ENABLED=true`. |
+| `neo4j-driver ^5.28` | `rxjs` | 5.28.x | **Bajo** — driver oficial de Neo4j. Solo se usa con `NEO4J_ENABLED=true`. |
 | `bcryptjs ^2.4.3` | ninguna (pure JS) | 2.4.3 | **Muy bajo** — sin dependencias nativas; última versión de 2020, estable. |
 
 ### 6.2 Cadenas transitivas críticas (ML Service — Python)
@@ -233,7 +237,6 @@ Capa 4: Reglas de negocio en Services (bcrypt limit, CQS, etc.)
 | `scikit-learn ≥1.4` | `numpy ≥1.26`, `scipy ≥1.x` | **Bajo** — versiones actuales con soporte activo. |
 | `fastapi ≥0.110` | `starlette ≥0.36`, `pydantic ≥2.6` | **Bajo** — ecosistema muy activo. |
 | `psycopg2-binary ≥2.9.9` | `libpq` (binding C de PostgreSQL) | **Medio** — binario compilado para plataforma específica; en producción usar `psycopg2` (source) para mayor control. |
-| `neo4j ≥5.18` | `pyarrow` (opcional) | **Bajo** — driver oficial de Neo4j. |
 
 ### 6.3 Análisis de licencias
 

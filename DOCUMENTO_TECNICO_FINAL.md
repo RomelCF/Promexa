@@ -19,7 +19,9 @@ Construcción de Software II · SW707. Sigue la estructura del §18 de la rúbri
 |---|---|---|
 | v1.0 Parcial | `be69736` (30-10-2026) | Red social, marketplace y chat; contratos, defensiva, errores, concurrencia y resiliencia; 36 pruebas de API |
 | v1.x | `ae89512` … `82bd30d` | Estados, outbox, observabilidad, rendimiento, CI/CD, MLOps, pedidos, facturación |
-| v2.0 Final | este documento | 148 pruebas de API, 6 jobs de CI, desplegado en Vercel + Render + Supabase, integrado con FlowFacture |
+| v2.0 Final | tag `v2.0` | 148 pruebas de API, 6 jobs de CI, desplegado en Vercel + Render + Supabase, integrado con FlowFacture |
+
+Los tags `v1.0` y `v2.0` marcan ambas versiones en Git; el detalle por versión está en [CHANGELOG.md](CHANGELOG.md).
 
 La evolución siguió la línea de la rúbrica: **funcionar → verificarse → fallar correctamente → resistir fallas → soportar concurrencia → observarse → optimizarse → refactorizarse → mantenerse → evolucionar**.
 
@@ -82,6 +84,7 @@ Logs JSON con contexto por solicitud (`AsyncLocalStorage` en Node y `ContextVar`
 - Optimización: un índice `friendshipIndex` que se construye una sola vez, con costo O(E + C + D).
 - Resultado: p50 de **9.589 → 3.024 ms** (3.17 veces más rápido) y p95 de 12.807 → 4.561 ms. Carga HTTP: 200 solicitudes, concurrencia 8, 0 errores.
 - Se comprueba que ambas implementaciones devuelven el mismo resultado antes de medir. El benchmark corre en el CI (job PC3).
+- Límite conocido: la comparación antes/después es del algoritmo aislado. La carga HTTP solo se midió después de optimizar, así que no se afirma una mejora equivalente del endpoint completo.
 
 ## 7. Refactorización y deuda técnica
 
@@ -91,6 +94,8 @@ Logs JSON con contexto por solicitud (`AsyncLocalStorage` en Node y `ContextVar`
 | **Extract Class** (final), `users.service.ts` → `recommendations/recommended-friends.ts` | *Large Class / God Class*: 905 líneas y baja cohesión (perfil, amistades, admin y recomendaciones juntos) | **Pruebas de caracterización** escritas y aprobadas **antes** de mover el código (ver §8 y §11) | `users.service.ts`: **905 → 715 líneas**; las recomendaciones (≈190 líneas) quedan en su propia clase |
 
 En el *Extract Class*, `UsersService.getRecommendedFriends` conserva su firma y delega en `RecommendedFriends.forUser`. Así no cambian ni el controlador, ni la web, ni el benchmark PC3, ni las pruebas existentes. El código movido se copió sin modificaciones.
+
+**Seguridad (registrada):** hasta `24710f4`, la clave del administrador estaba escrita en el código (`admin123`). Hoy sale de `ADMIN_PASSWORD` y sin ella la cuenta queda bloqueada. El valor antiguo sigue en el historial de Git, pero no da acceso a nada. No se reescribió el historial para no romper los clones del equipo.
 
 **Deuda pendiente:** `users.service.ts` todavía mezcla perfil y administración (siguiente candidato: `AdminUsersService`); faltan un lock de dependencias Python, linters, SAST y *coverage gates* en el CI.
 
