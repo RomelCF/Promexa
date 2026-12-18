@@ -121,3 +121,26 @@ test('business hours cannot be removed while service listings exist', async () =
     BadRequestException,
   );
 });
+
+test('business phone: validated, saved only by businesses and removable', async () => {
+  const { ForbiddenException } = require('@nestjs/common');
+  const base = { name: 'Tienda', email: 'tienda@example.com' };
+  assert.equal((await validate({ ...base, businessPhone: ' +51 987-654-321 ' })).businessPhone, '+51 987-654-321');
+  assert.equal((await validate({ ...base, businessPhone: '987654321' })).businessPhone, '987654321');
+  assert.equal((await validate({ ...base, businessPhone: '  ' })).businessPhone, null);
+  for (const businessPhone of ['abc123456', '12', '<script>', '+51 987 654 321 000 000 0']) {
+    await assert.rejects(validate({ ...base, businessPhone }));
+  }
+  let update;
+  const service = new UsersService({ user: {
+    findUnique: async () => ({ profileType: 'business' }),
+    update: async args => { update = args; return { id: 'tienda' }; },
+  } });
+  await service.updateProfile('tienda', { ...base, businessPhone: '987654321' });
+  assert.equal(update.data.businessPhone, '987654321');
+  assert.equal(update.select.businessPhone, true);
+  await service.updateProfile('tienda', { ...base, businessPhone: null });
+  assert.equal(update.data.businessPhone, null);
+  const personal = new UsersService({ user: { findUnique: async () => ({ profileType: 'personal' }) } });
+  await assert.rejects(personal.updateProfile('ana', { ...base, businessPhone: '987654321' }), ForbiddenException);
+});

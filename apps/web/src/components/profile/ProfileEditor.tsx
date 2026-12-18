@@ -24,6 +24,7 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
   const [locationLookupMessage, setLocationLookupMessage] = useState('');
   const locationLookupId = React.useRef(0);
   const [businessHours, setBusinessHours] = useState(user?.businessHours || '');
+  const [businessPhone, setBusinessPhone] = useState(user?.businessPhone || '');
 
   const [photo, setPhoto] = useState<File | null>(null);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -47,6 +48,7 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
     setLocationLookupMessage('');
     locationLookupId.current += 1;
     setBusinessHours(user?.businessHours || '');
+    setBusinessPhone(user?.businessPhone || '');
     setPhoto(null);
     setCropFile(null);
     setCoverFile(null);
@@ -110,6 +112,7 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
           businessLatitude,
           businessLongitude,
           businessHours: businessHours.trim() || null,
+          businessPhone: businessPhone.trim() || null,
         } : {}),
       });
 
@@ -340,6 +343,33 @@ export default function ProfileEditor({ onSaved }: { onSaved?: () => void }) {
                 />
                 <p className="text-xs text-outline mt-1">
                   Es obligatorio para publicar servicios. Aparecerá en sus ofertas de servicios.
+                </p>
+              </div>
+            )}
+
+            {user?.profileType === 'business' && (
+              <div>
+                <label htmlFor="business-phone" className="block text-sm font-medium text-on-surface">
+                  Número de contacto
+                </label>
+                <input
+                  id="business-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={20}
+                  pattern="\+?[0-9][0-9 \-]{5,18}"
+                  title="Solo números, espacios o guiones; puede empezar con +"
+                  value={businessPhone}
+                  onChange={(event) => {
+                    setBusinessPhone(event.target.value);
+                    setSuccess('');
+                  }}
+                  placeholder="Ej. 987 654 321 o +51 987654321"
+                  className="mt-1.5 w-full rounded-xl border border-outline-variant/60 px-3.5 py-2.5 text-sm focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 transition-all outline-none"
+                />
+                <p className="text-xs text-outline mt-1">
+                  Se completa solo como teléfono de contacto al publicar un producto; puedes cambiarlo en cada producto.
                 </p>
               </div>
             )}

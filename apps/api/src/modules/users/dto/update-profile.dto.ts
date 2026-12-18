@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, IsNotEmpty, MaxLength, IsOptional, IsUrl, IsNumber, Min, Max } from 'class-validator';
+import { IsEmail, IsString, IsNotEmpty, MaxLength, IsOptional, IsUrl, IsNumber, Min, Max, Matches } from 'class-validator';
 
 export class UpdateProfileDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
@@ -56,4 +56,10 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(500)
   businessHours?: string | null;
+
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() || null : value)
+  @IsOptional()
+  @IsString()
+  @Matches(/^\+?[0-9][0-9 -]{5,18}$/, { message: 'Escribe un teléfono válido, por ejemplo 987 654 321 o +51 987654321' })
+  businessPhone?: string | null;
 }

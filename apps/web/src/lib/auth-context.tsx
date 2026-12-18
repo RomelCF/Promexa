@@ -17,6 +17,7 @@ export interface UserProfile {
   businessLatitude?: number | null;
   businessLongitude?: number | null;
   businessHours?: string | null;
+  businessPhone?: string | null;
   role: Role;
 }
 
@@ -41,6 +42,7 @@ interface AuthContextType {
     businessLatitude?: number | null;
     businessLongitude?: number | null;
     businessHours?: string | null;
+    businessPhone?: string | null;
   }) => Promise<void>;
   logout: () => void;
 }

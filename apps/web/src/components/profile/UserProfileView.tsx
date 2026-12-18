@@ -97,6 +97,10 @@ export default function UserProfileView({ userId }: { userId: string }) {
   const [profileData, setProfileData] = useState<UserProfileData | null>(null);
   const [activeTab, setActiveTab] = useState<'posts' | 'about' | 'friends' | 'photos'>('posts');
   const [isEditing, setIsEditing] = useState(false);
+  // /perfil?editar=1 abre directo la configuración (enlace desde "Publicar producto")
+  useEffect(() => {
+    if (userId === 'me' && new URLSearchParams(window.location.search).get('editar') === '1') setIsEditing(true);
+  }, [userId]);
   const [actionLoading, setActionLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 

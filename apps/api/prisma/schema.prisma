@@ -38,6 +38,7 @@ model User {
   businessLatitude Float?
   businessLongitude Float?
   businessHours String?    @db.VarChar(500)
+  businessPhone String?    @db.VarChar(20)
   role         Role        @default(USER)
   /// Suspensión por moderación: no puede iniciar sesión ni usar su token hasta esta fecha (9999 = bloqueo permanente).
   suspendedUntil DateTime?

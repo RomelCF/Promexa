@@ -481,8 +481,16 @@ function MarketplaceContent() {
     setPhoto(null); setRemoveExistingImage(false); uploadedPhoto.current = null; setPublishError('');
   };
   const openPublishModal = () => {
-    resetProductForm(); setEditingProduct(null); setIsPublishModalOpen(true);
+    resetProductForm(); setNewProductPhone(user?.businessPhone || ''); setEditingProduct(null); setIsPublishModalOpen(true);
   };
+  // Datos del perfil que el servidor exige (o recomienda) antes de publicar
+  const profileChecklist = [
+    { label: 'Ubicación del negocio en el mapa', hint: 'Se usa para calcular recojos y envíos.', done: user?.businessLatitude != null && user?.businessLongitude != null, required: true },
+    { label: 'Nombre de la dirección', hint: 'Aparece en el catálogo junto a tus productos.', done: Boolean(user?.businessAddress?.trim()), required: true },
+    { label: 'Horario de atención', hint: 'Obligatorio solo si publicas servicios.', done: Boolean(user?.businessHours?.trim()), required: false },
+    { label: 'Número de contacto', hint: 'Opcional: se completa solo en cada producto.', done: Boolean(user?.businessPhone?.trim()), required: false },
+  ];
+  const missingRequiredProfile = profileChecklist.some(item => item.required && !item.done);
   const openEditProductModal = (product: Product) => {
     if (!canSell || product.sellerId !== user?.id) return;
     setEditingProduct(product); setNewProductName(product.name); setNewProductPrice(String(product.price));
@@ -1246,6 +1254,39 @@ function MarketplaceContent() {
               </button>
             </div>
 
+            {!editingProduct && missingRequiredProfile ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-amber-800 font-semibold">
+                    <span className="material-symbols-outlined text-[22px]">assignment_late</span>
+                    <span>Completa los datos de tu negocio para publicar</span>
+                  </div>
+                  <ul className="space-y-2.5">
+                    {profileChecklist.map(item => (
+                      <li key={item.label} className="flex gap-2.5">
+                        <span className={`material-symbols-outlined text-[20px] ${item.done ? 'text-[#16A34A]' : item.required ? 'text-red-600' : 'text-outline'}`}>
+                          {item.done ? 'check_circle' : item.required ? 'cancel' : 'radio_button_unchecked'}
+                        </span>
+                        <span className="text-sm">
+                          <span className="font-semibold text-on-surface">{item.label}</span>
+                          {item.required && !item.done && <span className="ml-1.5 text-xs font-semibold text-red-600">Falta</span>}
+                          <span className="block text-xs text-on-surface-variant">{item.hint}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="flex justify-end gap-3">
+                  <button type="button" onClick={closeProductForm} className="px-4 py-2.5 rounded-lg text-sm font-semibold text-on-surface hover:bg-surface-container transition-colors">
+                    Ahora no
+                  </button>
+                  <Link href="/perfil?editar=1" className="px-4 py-2.5 rounded-lg text-sm font-semibold bg-primary text-on-primary hover:opacity-90 transition-opacity flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px]">edit</span>
+                    Completar en mi perfil
+                  </Link>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleCreateProduct} className="space-y-4">
               {/* Nombre y Precio */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1444,6 +1485,7 @@ function MarketplaceContent() {
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
