@@ -692,7 +692,7 @@ export class UsersService implements OnModuleInit {
     const notifications = await this.prisma.notification.findMany({
       where: {
         userId,
-        type: { in: ['FRIEND_ACCEPTED', 'FRIEND_REJECTED', 'NEW_FOLLOWER', 'NEW_POST', 'NEW_COMMENT', 'NEW_PRODUCT'] },
+        type: { in: ['FRIEND_ACCEPTED', 'FRIEND_REJECTED', 'NEW_FOLLOWER', 'NEW_POST', 'NEW_COMMENT', 'NEW_PRODUCT', 'ORDER_REQUEST'] },
         read: false,
       },
       include: {

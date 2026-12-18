@@ -666,6 +666,34 @@ export default function Header() {
                                   </div>
                                 </div>
                               </>
+                            ) : req.type === 'ORDER_REQUEST' ? (
+                              <>
+                                <p className="text-xs text-emerald-700 font-medium mt-0.5 flex items-center gap-1">
+                                  <span className="material-symbols-outlined text-[15px] text-emerald-600">shopping_bag</span>
+                                  {req.message || 'Te envió una solicitud de pedido'}
+                                </p>
+                                <div className="flex items-center justify-between mt-2">
+                                  <span className="text-[10px] text-gray-400">
+                                    {new Date(req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <Link
+                                      href="/pedidos"
+                                      onClick={() => { setShowNotificationsMenu(false); handleDismissNotification(req.id); }}
+                                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold rounded-lg transition-colors border border-emerald-200"
+                                    >
+                                      Ver pedido
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDismissNotification(req.id)}
+                                      className="px-2 py-1 text-gray-400 hover:text-gray-600 text-xs rounded-lg transition-colors"
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                </div>
+                              </>
                             ) : req.type === 'NEW_PRODUCT' ? (
                               <>
                                 <p className="text-xs text-orange-700 font-medium mt-0.5 flex items-center gap-1">

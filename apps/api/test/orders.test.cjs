@@ -17,7 +17,7 @@ function fixture(realtime, storage) {
     category: 'Moda', deliveryOptions: ['pickup', 'shipping'], preparationTimeMinutes: 15,
     seller: { businessAddress: 'Av. Lima 123, Lima', businessLatitude: -12.1, businessLongitude: -77.1 },
   }];
-  const orders = [], messages = [], outbox = [];
+  const orders = [], messages = [], outbox = [], notifications = [];
   const routeEstimator = {
     estimate: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
     estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
@@ -27,6 +27,7 @@ function fixture(realtime, storage) {
   const prisma = {
     $transaction: async fn => fn(prisma),
     notificationOutbox: { create: async ({ data }) => { outbox.push(data); return data; } },
+    notification: { create: async ({ data }) => { notifications.push(data); return data; } },
     user: { findUnique: async ({ where }) => (users[where.id] ? { profileType: users[where.id] } : null) },
     product: { findFirst: async ({ where }) => products.find(p => p.id === where.id) || null },
     order: {
@@ -52,7 +53,7 @@ function fixture(realtime, storage) {
       },
     },
   };
-  return { service: new OrdersService(prisma, routeEstimator, realtime, storage), orders, messages, products, outbox };
+  return { service: new OrdersService(prisma, routeEstimator, realtime, storage), orders, messages, products, outbox, notifications };
 }
 
 const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
@@ -205,4 +206,14 @@ test('boleta/factura se indican al pagar y al completar se encola el comprobante
     await g.service.act('tienda', other.id, 'complete', {});
     assert.equal(g.outbox.length, 0);
   } finally { delete process.env.FLOWFACTURE_URL; delete process.env.FLOWFACTURE_API_KEY; }
+});
+
+test('una solicitud de pedido avisa al negocio en la campanita', async () => {
+  const f = fixture();
+  const order = await f.service.create('ana', { productId: 'polo', quantity: 2, ...pickup });
+  assert.equal(f.notifications.length, 1);
+  assert.deepEqual(f.notifications[0], { userId: 'tienda', actorId: 'ana', type: 'ORDER_REQUEST', friendshipId: order.id,
+    message: 'Nueva solicitud de compra: 2 unidades × Polo' });
+  await assert.rejects(f.service.create('ana', { productId: 'polo', ...pickup }));
+  assert.equal(f.notifications.length, 1, 'un pedido rechazado no notifica');
 });

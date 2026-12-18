@@ -136,6 +136,11 @@ export class OrdersService {
           senderId: buyerId, recipientId: product.sellerId, productId: product.id, productName: product.name, productImage: product.image,
           text: `🛒 Solicitud de ${itemType === 'service' ? 'servicio' : 'compra'}: ${quantity} ${quantityLabel} × ${product.name}\n${deliverySummary}${preparationSummary}${note ? `\n"${note}"` : ''}`,
         } });
+        // Aviso en la campanita del negocio, en la misma transacción que el pedido.
+        await tx.notification.create({ data: {
+          userId: product.sellerId, actorId: buyerId, type: 'ORDER_REQUEST', friendshipId: order.id,
+          message: `Nueva solicitud de ${itemType === 'service' ? 'servicio' : 'compra'}: ${quantity} ${quantityLabel} × ${product.name}`,
+        } });
         return order;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       this.realtime?.deliver(message);
