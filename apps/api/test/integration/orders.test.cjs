@@ -28,7 +28,8 @@ test('pedidos directos contra PostgreSQL real', { skip: !url }, async () => {
       name: 'Polo', description: '', price: 19.9, category: 'Moda', district: 'Lima', store: store.name,
       sellerId: store.id, deliveryOptions: ['pickup', 'shipping'], preparationTimeMinutes: 15,
     } });
-    const routeEstimator = { estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }) };
+    const routeEstimator = { estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
+      routePath: async (o, d) => [[o.latitude, o.longitude], [d.latitude, d.longitude]] };
     const orders = new OrdersService(prisma, routeEstimator);
     const voucher = id => `http://localhost:3001/api/v1/storage/images/voucher/${id}/${randomUUID()}.webp`;
     const pickup = { deliveryMethod: 'pickup', pickupAt: new Date(Date.now() + 3600000).toISOString() };
@@ -72,11 +73,15 @@ test('pedidos directos contra PostgreSQL real', { skip: !url }, async () => {
 
     await orders.act(store.id, first.id, 'accept', {});
     await orders.act(ana.id, first.id, 'pay', { paymentMethod: 'YAPE', paymentProof: voucher(ana.id) });
-    await orders.act(store.id, first.id, 'complete', {});
+    await orders.act(store.id, first.id, 'prepare', {});
+    const shipped = await orders.act(store.id, first.id, 'ship', {});
+    assert.equal(shipped.status, 'SHIPPED');
+    assert.deepEqual(shipped.routeGeometry, [[-12.1, -77.1], [-12.05, -77.03]]);
+    assert.equal((await orders.act(ana.id, first.id, 'deliver', {})).status, 'COMPLETED');
 
     const listed = await new MarketplaceService(prisma).find(product.id);
     assert.equal(listed.purchases, 1);
-    assert.equal(await prisma.message.count({ where: { productId: product.id } }), 8);
+    assert.equal(await prisma.message.count({ where: { productId: product.id } }), 10);
   } finally {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.$disconnect();

@@ -1,5 +1,5 @@
-export type OrderStatus = 'REQUESTED' | 'ACCEPTED' | 'PAID' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
-export type OrderAction = 'accept' | 'reject' | 'pay' | 'reject-payment' | 'complete' | 'cancel';
+export type OrderStatus = 'REQUESTED' | 'ACCEPTED' | 'PAID' | 'PREPARING' | 'SHIPPED' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+export type OrderAction = 'accept' | 'reject' | 'pay' | 'reject-payment' | 'complete' | 'prepare' | 'ship' | 'deliver' | 'cancel';
 export type PaymentMethod = 'YAPE' | 'PLIN' | 'TRANSFERENCIA';
 
 interface Party { id: string; name: string; avatar?: string | null }
@@ -24,6 +24,10 @@ export interface Order {
   routeDistanceKm?: number | null;
   routeDurationMinutes?: number | null;
   estimatedDeliveryAt?: string | null;
+  preparingAt?: string | null;
+  shippedAt?: string | null;
+  completedAt?: string | null;
+  routeGeometry?: [number, number][] | null;
   status: OrderStatus;
   buyerNote: string | null;
   sellerNote: string | null;
@@ -45,6 +49,8 @@ export const STATUS_LABEL: Record<OrderStatus, { text: string; className: string
   REQUESTED: { text: 'Solicitado', className: 'bg-blue-100 text-blue-700' },
   ACCEPTED: { text: 'Aceptado · pendiente de pago', className: 'bg-amber-100 text-amber-700' },
   PAID: { text: 'Pago por validar', className: 'bg-purple-100 text-purple-700' },
+  PREPARING: { text: 'En preparación', className: 'bg-orange-100 text-orange-700' },
+  SHIPPED: { text: 'En camino', className: 'bg-sky-100 text-sky-700' },
   COMPLETED: { text: 'Completado', className: 'bg-green-100 text-green-700' },
   REJECTED: { text: 'Rechazado', className: 'bg-red-100 text-red-700' },
   CANCELLED: { text: 'Cancelado', className: 'bg-gray-200 text-gray-700' },

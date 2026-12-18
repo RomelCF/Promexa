@@ -125,3 +125,20 @@ test('reverse geocoding uses the local Nominatim service', async t => {
     assert.equal(reverseUrl.searchParams.get('lon'), '-77.1');
   });
 });
+
+test('el trayecto del envío es una línea recta sin OSRM y no falla si OSRM no responde', async () => {
+  const { RouteEstimator } = require('../src/modules/orders/route-estimator');
+  const estimator = new RouteEstimator();
+  const previous = { enabled: process.env.OSRM_ENABLED, base: process.env.OSRM_BASE_URL };
+  try {
+    process.env.OSRM_ENABLED = 'false';
+    const origin = { latitude: -12.1, longitude: -77.03 }, destination = { latitude: -12.05, longitude: -77.04 };
+    assert.deepEqual(await estimator.routePath(origin, destination), [[-12.1, -77.03], [-12.05, -77.04]]);
+    process.env.OSRM_ENABLED = 'true'; process.env.OSRM_BASE_URL = 'http://127.0.0.1:9';
+    assert.deepEqual(await estimator.routePath(origin, destination), [[-12.1, -77.03], [-12.05, -77.04]]);
+    await assert.rejects(estimator.routePath({ latitude: 200, longitude: 0 }, destination));
+  } finally {
+    if (previous.enabled === undefined) delete process.env.OSRM_ENABLED; else process.env.OSRM_ENABLED = previous.enabled;
+    if (previous.base === undefined) delete process.env.OSRM_BASE_URL; else process.env.OSRM_BASE_URL = previous.base;
+  }
+});

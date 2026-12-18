@@ -342,6 +342,8 @@ enum OrderStatus {
   REQUESTED
   ACCEPTED
   PAID
+  PREPARING
+  SHIPPED
   COMPLETED
   REJECTED
   CANCELLED
@@ -383,6 +385,10 @@ model Order {
   invoiceError  String?     @db.VarChar(300)
   acceptedAt    DateTime?
   paidAt        DateTime?
+  preparingAt   DateTime?
+  shippedAt     DateTime?
+  // Trayecto simulado del envío: [[lat, lng], ...] desde el local hasta el cliente.
+  routeGeometry Json?
   completedAt   DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt

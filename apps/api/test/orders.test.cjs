@@ -21,6 +21,7 @@ function fixture(realtime, storage) {
   const routeEstimator = {
     estimate: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
     estimateCoordinates: async () => ({ distanceKm: 2.4, durationMinutes: 12 }),
+    routePath: async (origin, destination) => [[origin.latitude, origin.longitude], [destination.latitude, destination.longitude]],
   };
   const matches = (row, where) => Object.entries(where).every(([k, v]) =>
     v && typeof v === 'object' && !(v instanceof Date) ? ('in' in v ? v.in.includes(row[k]) : true) : row[k] === v);
@@ -28,7 +29,7 @@ function fixture(realtime, storage) {
     $transaction: async fn => fn(prisma),
     notificationOutbox: { create: async ({ data }) => { outbox.push(data); return data; } },
     notification: { create: async ({ data }) => { notifications.push(data); return data; } },
-    user: { findUnique: async ({ where }) => (users[where.id] ? { profileType: users[where.id] } : null) },
+    user: { findUnique: async ({ where }) => (users[where.id] ? { profileType: users[where.id], businessLatitude: -12.1, businessLongitude: -77.1 } : null) },
     product: { findFirst: async ({ where }) => products.find(p => p.id === where.id) || null },
     order: {
       findFirst: async ({ where }) => orders.find(o => matches(o, where)) || null,
@@ -64,13 +65,23 @@ test('reglas: solo el rol y el estado correctos hacen avanzar el pedido', () => 
   assert.equal(nextStatus('PAID', 'reject-payment', 'seller'), 'ACCEPTED');
   assert.equal(nextStatus('PAID', 'complete', 'seller'), 'COMPLETED');
   assert.equal(nextStatus('ACCEPTED', 'cancel', 'buyer'), 'CANCELLED');
+  assert.equal(nextStatus('PAID', 'prepare', 'seller', 'shipping'), 'PREPARING');
+  assert.equal(nextStatus('PREPARING', 'ship', 'seller', 'shipping'), 'SHIPPED');
+  assert.equal(nextStatus('SHIPPED', 'deliver', 'buyer', 'shipping'), 'COMPLETED');
+  // El envío lo despacha el negocio y lo da por recibido el cliente, nunca al revés.
+  assert.throws(() => nextStatus('PREPARING', 'ship', 'buyer', 'shipping'), e => e.code === 'forbidden');
+  assert.throws(() => nextStatus('SHIPPED', 'deliver', 'seller', 'shipping'), e => e.code === 'forbidden');
+  assert.throws(() => nextStatus('PAID', 'ship', 'seller', 'shipping'), e => e.code === 'invalid-state');
+  assert.throws(() => nextStatus('PAID', 'complete', 'seller', 'shipping'), e => e.code === 'invalid-state');
+  assert.throws(() => nextStatus('PAID', 'prepare', 'seller', 'pickup'), e => e.code === 'invalid-state');
+  assert.throws(() => nextStatus('PREPARING', 'cancel', 'buyer', 'shipping'), e => e.code === 'invalid-state');
   assert.throws(() => nextStatus('REQUESTED', 'accept', 'buyer'), e => e.code === 'forbidden');
   assert.throws(() => nextStatus('REQUESTED', 'complete', 'seller'), e => e.code === 'invalid-state');
   assert.throws(() => nextStatus('PAID', 'cancel', 'buyer'), e => e.code === 'invalid-state');
   assert.throws(() => nextStatus('COMPLETED', 'reject', 'seller'), e => e.code === 'invalid-state');
 });
 
-test('flujo completo: solicitud, aceptación, voucher obligatorio y confirmación', async () => {
+test('flujo completo con envío: solicitud, pago, preparación, reparto simulado y entrega confirmada por el cliente', async () => {
   const f = fixture();
   const order = await f.service.create('ana', {
     productId: 'polo', quantity: 2, note: 'Talla M', deliveryMethod: 'shipping', deliveryAddress: 'Jr. Lima 456, Lima',
@@ -98,9 +109,28 @@ test('flujo completo: solicitud, aceptación, voucher obligatorio y confirmació
   assert.equal(paid.status, 'PAID');
   assert.ok(paid.paidAt);
 
-  const completed = await f.service.act('tienda', order.id, 'complete', {});
-  assert.equal(completed.status, 'COMPLETED');
-  assert.equal(f.messages.length, 4);
+  await assert.rejects(f.service.act('tienda', order.id, 'complete', {}), e => e.status === 409);
+  const preparing = await f.service.act('tienda', order.id, 'prepare', {});
+  assert.equal(preparing.status, 'PREPARING');
+  assert.ok(preparing.preparingAt);
+  await assert.rejects(f.service.act('ana', order.id, 'ship', {}), e => e.status === 403);
+  await assert.rejects(f.service.create('ana', { productId: 'polo', ...pickup }), e => e.status === 409, 'sigue en curso');
+
+  const before = Date.now();
+  const shipped = await f.service.act('tienda', order.id, 'ship', {});
+  assert.equal(shipped.status, 'SHIPPED');
+  assert.deepEqual(shipped.routeGeometry, [[-12.1, -77.1], [-12.05, -77.03]]);
+  const travel = new Date(shipped.estimatedDeliveryAt) - new Date(shipped.shippedAt);
+  assert.equal(travel, 12 * 60000, 'el reparto dura lo estimado para la ruta');
+  assert.ok(new Date(shipped.shippedAt).getTime() >= before);
+  assert.match(f.messages.at(-1).text, /salió a reparto/);
+
+  await assert.rejects(f.service.act('tienda', order.id, 'deliver', {}), e => e.status === 403);
+  const delivered = await f.service.act('ana', order.id, 'deliver', {});
+  assert.equal(delivered.status, 'COMPLETED');
+  assert.ok(delivered.completedAt);
+  assert.equal(f.messages.at(-1).recipientId, 'tienda');
+  assert.equal(f.messages.length, 6);
   await assert.rejects(f.service.act('beto', order.id, 'cancel', {}), e => e.status === 404);
 });
 
@@ -216,4 +246,21 @@ test('una solicitud de pedido avisa al negocio en la campanita', async () => {
     message: 'Nueva solicitud de compra: 2 unidades × Polo' });
   await assert.rejects(f.service.create('ana', { productId: 'polo', ...pickup }));
   assert.equal(f.notifications.length, 1, 'un pedido rechazado no notifica');
+});
+
+test('un envío con comprobante lo encola recién cuando el cliente confirma la entrega', async () => {
+  process.env.FLOWFACTURE_URL = 'https://ff.test'; process.env.FLOWFACTURE_API_KEY = 'ff_test';
+  try {
+    const f = fixture();
+    const order = await f.service.create('ana', { productId: 'polo', deliveryMethod: 'shipping', deliveryAddress: 'Jr. Lima 456',
+      deliveryLatitude: -12.05, deliveryLongitude: -77.03 });
+    await f.service.act('tienda', order.id, 'accept', {});
+    await f.service.act('ana', order.id, 'pay', { paymentMethod: 'YAPE', paymentProof: VOUCHER('ana'),
+      billingType: 'boleta', billingDocument: '12345678', billingName: 'Ana Torres' });
+    await f.service.act('tienda', order.id, 'prepare', {});
+    await f.service.act('tienda', order.id, 'ship', {});
+    assert.equal(f.outbox.length, 0);
+    await f.service.act('ana', order.id, 'deliver', {});
+    assert.deepEqual(f.outbox, [{ type: 'order.completed.v1', payload: { orderId: order.id } }]);
+  } finally { delete process.env.FLOWFACTURE_URL; delete process.env.FLOWFACTURE_API_KEY; }
 });

@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { uploadImage } from '@/lib/upload-image';
 import { Order, OrderAction, ordersRequest, PAYMENT_LABEL, PaymentMethod, STATUS_LABEL } from '@/lib/orders';
+import DeliveryTrackingMap from '@/components/orders/DeliveryTrackingMap';
 
-const ACTIVE = new Set(['REQUESTED', 'ACCEPTED', 'PAID']);
+const ACTIVE = new Set(['REQUESTED', 'ACCEPTED', 'PAID', 'PREPARING', 'SHIPPED']);
 const when = (value?: string) => (value ? new Date(value).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 export default function PedidosPage() {
@@ -25,15 +26,22 @@ export default function PedidosPage() {
   const setBillingField = (id: string, field: 'type' | 'document' | 'name', value: string) =>
     setBilling(previous => ({ ...previous, [id]: { ...billingOf(id), [field]: value } }));
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!token || !user) return;
-    setLoading(true); setError('');
+    if (!silent) { setLoading(true); setError(''); }
     try { setOrders(await ordersRequest<Order[]>(isSeller ? '/sales' : '/purchases', token)); }
-    catch (e) { setError(e instanceof Error ? e.message : 'No se pudieron cargar los pedidos'); }
-    finally { setLoading(false); }
+    catch (e) { if (!silent) setError(e instanceof Error ? e.message : 'No se pudieron cargar los pedidos'); }
+    finally { if (!silent) setLoading(false); }
   }, [token, user, isSeller]);
 
   useEffect(() => { load(); }, [load]);
+  // Con pedidos en curso, se refresca en silencio para ver los cambios de estado de la otra parte.
+  const hasActive = orders.some(o => ACTIVE.has(o.status));
+  useEffect(() => {
+    if (!hasActive || view !== 'active') return;
+    const timer = setInterval(() => load(true), 15000);
+    return () => clearInterval(timer);
+  }, [hasActive, view, load]);
 
   const act = async (order: Order, action: OrderAction, body: Record<string, unknown> = {}) => {
     setBusy(order.id); setError('');
@@ -231,10 +239,29 @@ export default function PedidosPage() {
                 )}
                 {isSeller && order.status === 'PAID' && (
                   <div className="flex flex-wrap gap-2">
-                    {button('Confirmar pago recibido', () => act(order, 'complete'), 'primary')}
+                    {order.deliveryMethod === 'shipping'
+                      ? button('Confirmar pago e iniciar preparación', () => act(order, 'prepare'), 'primary')
+                      : button('Confirmar pago recibido', () => act(order, 'complete'), 'primary')}
                     {noteInput(order, '¿Qué falla en el voucher?')}
                     {button('Voucher inválido', () => act(order, 'reject-payment', { note: notes[order.id] || undefined }), 'danger')}
                   </div>
+                )}
+
+                {isSeller && order.status === 'PREPARING' && (
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <span className="text-sm text-on-surface-variant">Cuando termines de prepararlo, despáchalo para que el cliente lo siga en el mapa.</span>
+                    {button('Preparación lista: enviar pedido', () => act(order, 'ship'), 'primary')}
+                  </div>
+                )}
+
+                {/* Seguimiento del envío (simulado), visible para ambas partes */}
+                {(order.status === 'SHIPPED' || (order.status === 'COMPLETED' && order.shippedAt))
+                  && order.routeGeometry && order.routeGeometry.length >= 2 && order.shippedAt && order.estimatedDeliveryAt && (
+                  <DeliveryTrackingMap path={order.routeGeometry} shippedAt={order.shippedAt}
+                    estimatedDeliveryAt={order.estimatedDeliveryAt} delivered={order.status === 'COMPLETED'} />
+                )}
+                {isSeller && order.status === 'SHIPPED' && (
+                  <p className="text-sm text-on-surface-variant">Pedido en camino. Se completará cuando el cliente confirme que lo recibió.</p>
                 )}
 
                 {/* Acciones del comprador */}
@@ -286,6 +313,15 @@ export default function PedidosPage() {
                 )}
                 {!isSeller && order.status === 'PAID' && (
                   <p className="text-sm text-on-surface-variant">Voucher enviado. El vendedor está validando tu pago.</p>
+                )}
+                {!isSeller && order.status === 'PREPARING' && (
+                  <p className="text-sm text-on-surface-variant">Pago confirmado. El negocio está preparando tu pedido; cuando lo despache podrás seguirlo aquí en el mapa.</p>
+                )}
+                {!isSeller && order.status === 'SHIPPED' && (
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <span className="text-sm text-on-surface-variant">¿Ya tienes tu pedido en mano?</span>
+                    {button('Confirmar que llegó', () => act(order, 'deliver'), 'primary')}
+                  </div>
                 )}
                 {!isSeller && order.status === 'COMPLETED' && order.productId && (
                   <Link href={`/marketplace?productId=${encodeURIComponent(order.productId)}&review=1`}

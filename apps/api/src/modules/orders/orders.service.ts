@@ -156,7 +156,7 @@ export class OrdersService {
     if (!order || (order.buyerId !== userId && order.sellerId !== userId)) throw new NotFoundException('Pedido no encontrado');
     const role: OrderRole = order.buyerId === userId ? 'buyer' : 'seller';
     let status: OrderStatus;
-    try { status = nextStatus(order.status as OrderStatus, action, role); }
+    try { status = nextStatus(order.status as OrderStatus, action, role, order.deliveryMethod === 'shipping' ? 'shipping' : 'pickup'); }
     catch (error) {
       if (error instanceof OrderRuleError) throw error.code === 'forbidden' ? new ForbiddenException(error.message) : new ConflictException(error.message);
       throw error;
@@ -195,6 +195,29 @@ export class OrdersService {
         data.completedAt = now;
         text = `🎉 Confirmó tu pago. ¡Compra completada!`;
         break;
+      case 'prepare':
+        data.preparingAt = now;
+        text = `✅ Confirmó tu pago y está preparando tu pedido.`;
+        break;
+      case 'ship': {
+        const seller = await this.prisma.user.findUnique({ where: { id: order.sellerId }, select: { businessLatitude: true, businessLongitude: true } });
+        if (seller?.businessLatitude == null || seller.businessLongitude == null || order.deliveryLatitude == null || order.deliveryLongitude == null) {
+          throw new BadRequestException('Falta la ubicación del local o del cliente para trazar el envío');
+        }
+        const path = await this.routeEstimator.routePath(
+          { latitude: seller.businessLatitude, longitude: seller.businessLongitude },
+          { latitude: order.deliveryLatitude, longitude: order.deliveryLongitude },
+        );
+        // El reparto simulado tarda lo que se estimó al crear el pedido.
+        const minutes = order.routeDurationMinutes && order.routeDurationMinutes > 0 ? order.routeDurationMinutes : 30;
+        Object.assign(data, { shippedAt: now, estimatedDeliveryAt: new Date(now.getTime() + minutes * 60000), routeGeometry: path });
+        text = `🚚 Tu pedido salió a reparto. Síguelo en el mapa de "Historial y Pagos".`;
+        break;
+      }
+      case 'deliver':
+        data.completedAt = now;
+        text = `📦 Confirmó que recibió el pedido. ¡Compra completada!`;
+        break;
       case 'cancel':
         if (role === 'seller') data.sellerNote = dto.note || null;
         text = `🚫 Canceló el pedido${dto.note ? `: ${dto.note}` : '.'}`;
@@ -206,7 +229,7 @@ export class OrdersService {
       const updated = await tx.order.updateMany({ where: { id: order.id, status: order.status }, data });
       if (!updated.count) throw new ConflictException('El pedido cambió mientras tanto. Recarga la página');
       // Misma transacción que el cambio de estado: si el pedido se completa, el comprobante queda encolado sí o sí.
-      if (action === 'complete' && order.billingDocument && billingEnabled()) {
+      if (status === 'COMPLETED' && order.billingDocument && billingEnabled()) {
         await tx.notificationOutbox.create({ data: { type: ORDER_COMPLETED, payload: { orderId: order.id } } });
       }
       return tx.message.create({ data: {

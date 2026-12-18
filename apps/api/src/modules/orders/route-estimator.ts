@@ -57,6 +57,35 @@ export class RouteEstimator {
     };
   }
 
+  /**
+   * Trayecto para simular el envío en el mapa: por calles si hay OSRM; si no (o si falla), línea recta.
+   * Nunca bloquea el despacho: el recorrido es solo visual.
+   */
+  async routePath(origin: Coordinates, destination: Coordinates): Promise<[number, number][]> {
+    this.validateCoordinates(origin);
+    this.validateCoordinates(destination);
+    const straight: [number, number][] = [[origin.latitude, origin.longitude], [destination.latitude, destination.longitude]];
+    if (process.env.OSRM_ENABLED === 'false') return straight;
+    try {
+      const url = new URL(`${this.localBaseUrl('OSRM_BASE_URL', 'http://localhost:5000')}/route/v1/driving/`
+        + `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`);
+      url.searchParams.set('overview', 'full');
+      url.searchParams.set('geometries', 'geojson');
+      const result = await this.requestJson(url, 'OSRM no disponible') as { routes?: { geometry?: { coordinates?: unknown } }[] };
+      const coordinates = result?.routes?.[0]?.geometry?.coordinates;
+      if (!Array.isArray(coordinates) || coordinates.length < 2) return straight;
+      const points = coordinates.filter((point): point is [number, number] => Array.isArray(point)
+        && point.length >= 2 && Number.isFinite(point[0]) && Number.isFinite(point[1]));
+      if (points.length < 2) return straight;
+      // Como mucho ~500 puntos guardados: suficiente para dibujar calles sin inflar la fila del pedido.
+      const step = Math.ceil(points.length / 500);
+      const sampled = points.filter((_, index) => index % step === 0 || index === points.length - 1);
+      return [straight[0], ...sampled.map(([lng, lat]) => [lat, lng] as [number, number]), straight[1]];
+    } catch {
+      return straight;
+    }
+  }
+
   // shortcut: línea recta x1.4 a 20 km/h (tráfico urbano de Lima), no sigue calles; usar OSRM si se necesita la ruta real.
   private approximateRoute(origin: Coordinates, destination: Coordinates): RouteEstimate {
     const rad = Math.PI / 180;
