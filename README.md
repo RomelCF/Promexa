@@ -22,8 +22,8 @@ graph TD
 
     subgraph "Data & Persistence Layer"
         PG[("PostgreSQL\n(Transaccional: Usuarios, Posts, Chat, Marketplace)")]
-        NEO[("Neo4j Graph DB\n(Grafo social: amigos de amigos)")]
-        REDIS[("Redis Cache & Broker\n(Sesiones WS, Colas, Caché)")]
+        NEO[("Neo4j (opcional, NEO4J_ENABLED)\n(Grafo social: amigos de amigos)")]
+        REDIS[("Redis (opcional, REDIS_WS_ENABLED)\n(Broker de Socket.IO)")]
         S3[("Amazon S3\n(Media: Imágenes, Videos, Docs)")]
     end
 
@@ -36,6 +36,8 @@ graph TD
     API -->|HTTP Interno / Recomendaciones| ML
     ML -.->|Extracción de Métricas| PG
 ```
+
+Neo4j y Redis son opcionales: en producción están apagados por *feature flag*, las recomendaciones salen de PostgreSQL y el chat corre con una sola instancia. Documento técnico final: [DOCUMENTO_TECNICO_FINAL.md](DOCUMENTO_TECNICO_FINAL.md).
 
 ---
 
@@ -137,6 +139,16 @@ cd apps/web && npm ci && npm run dev
 ```
 
 Después de cada `git pull`, repetir `npx prisma migrate deploy` en `apps/api`. No usar `prisma db push`. Pasos completos, respaldos y publicación de versiones: [guía del equipo](docs/team-setup.md).
+
+### 4. Correr las pruebas
+
+```bash
+cd apps/api && npm test            # unitarias y de caracterización
+npm run test:outbox                # integración con PostgreSQL real (también test:orders y test:neo4j)
+cd apps/ml-service && pytest       # ml-service
+```
+
+El CI (`.github/workflows/ci.yml`) corre todo esto en cada push.
 
 ---
 
